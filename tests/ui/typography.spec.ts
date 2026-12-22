@@ -46,7 +46,7 @@ test("session copy follows the body scale", async ({ page }) => {
 
 test("cards follow the card-title and title scale", async ({ page }) => {
   await page.goto("/notes");
-  const noteCard = page.locator("a[aria-label] h2").first();
+  const noteCard = page.locator("article h2").first();
   expect(await textMetrics(noteCard)).toEqual({
     fontSize: "16px",
     lineHeight: "24px",
@@ -57,7 +57,7 @@ test("cards follow the card-title and title scale", async ({ page }) => {
   });
 
   await page.goto("/projects");
-  const projectCard = page.locator("a[aria-label] h2").first();
+  const projectCard = page.locator("article h2").first();
   expect(await textMetrics(projectCard)).toEqual({
     fontSize: "20px",
     lineHeight: "24px",
@@ -66,11 +66,7 @@ test("cards follow the card-title and title scale", async ({ page }) => {
 
 test("article copy follows the prose scale", async ({ page }) => {
   await page.goto("/notes");
-  const href = await page
-    .locator("a[aria-label]")
-    .filter({ has: page.locator("h2") })
-    .first()
-    .getAttribute("href");
+  const href = await page.locator("article h2 a").first().getAttribute("href");
   expect(href).toBeTruthy();
   await page.goto(href!);
 

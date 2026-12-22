@@ -6,6 +6,7 @@ import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import rehypeSlug from "rehype-slug";
 import { PeleError, render } from "pele";
+import { remarkStripDuplicateTitle } from "@/lib/writing/strip-duplicate-title";
 import { remarkWikiLinks } from "@/lib/writing/wiki-links";
 import type { ArticlePage } from "@/lib/writing/types";
 import { BackLink } from "@/components/ui/back-link";
@@ -53,6 +54,7 @@ export function ArticleReader({
         <Markdown
           remarkPlugins={[
             remarkGfm,
+            [remarkStripDuplicateTitle, article.title],
             [remarkWikiLinks, article.wikiLinkTargets],
           ]}
           rehypePlugins={[

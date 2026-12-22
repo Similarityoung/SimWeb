@@ -22,6 +22,7 @@ for (const target of pages) {
         "aria-toggle-field-name",
         "button-name",
         "input-button-name",
+        "label-content-name-mismatch",
         "link-name",
         "region",
         "select-name",
@@ -30,6 +31,21 @@ for (const target of pages) {
     expect(results.violations).toEqual([]);
   });
 }
+
+test("non-home routes do not eagerly load Turnstile", async ({ page }) => {
+  const turnstileRequests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("challenges.cloudflare.com/turnstile"))
+      turnstileRequests.push(request.url());
+  });
+  for (const path of ["/projects", "/notes", "/thoughts", "/about"]) {
+    await page.goto(path);
+    await expect(
+      page.getByRole("region", { name: "Security verification" }),
+    ).toHaveCount(0);
+  }
+  expect(turnstileRequests).toEqual([]);
+});
 
 for (const path of [
   "/notes/go-language-learning-notes",

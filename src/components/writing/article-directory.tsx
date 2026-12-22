@@ -1,8 +1,9 @@
+import Link from "next/link";
 import type { DirectoryPage } from "@/lib/writing/directory";
 import { articleAnchor, articleHref } from "@/lib/writing/reading-location";
 import type { ArticleSummary, WritingKind } from "@/lib/writing/types";
 import { ArticleCard } from "./article-card";
-import { ArticleCardLink } from "./article-card-link";
+import { ArticleTransition } from "./article-transition";
 
 export function ArticleDirectory({
   kind,
@@ -135,20 +136,21 @@ function ArchiveEntries({
           tabIndex={-1}
           className="scroll-mt-24 rounded-xl"
         >
-          <ArticleCardLink
-            href={articleHref(article, {
-              type: "directory",
-              query: page.query,
-            })}
-            articleId={article.id}
-            title={article.title}
-          >
-            <div className="max-w-xl [overflow-wrap:anywhere]">
+          <ArticleTransition articleId={article.id}>
+            <article className="group relative max-w-xl [overflow-wrap:anywhere]">
               <h3
-                className="text-card-title font-normal text-foreground-soft transition-colors group-hover:text-accent group-focus-visible:text-accent"
+                className="text-card-title font-normal text-foreground-soft"
                 lang="zh-CN"
               >
-                {article.title}
+                <Link
+                  href={articleHref(article, {
+                    type: "directory",
+                    query: page.query,
+                  })}
+                  className="rounded-sm transition-colors group-hover:text-accent focus-visible:text-accent after:absolute after:inset-0"
+                >
+                  {article.title}
+                </Link>
               </h3>
               <p
                 className="mt-1 text-body text-pretty text-muted-foreground"
@@ -156,8 +158,8 @@ function ArchiveEntries({
               >
                 {article.summary}
               </p>
-            </div>
-          </ArticleCardLink>
+            </article>
+          </ArticleTransition>
         </div>
       ))}
     </div>

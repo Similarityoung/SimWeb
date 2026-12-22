@@ -19,12 +19,13 @@ content/                     已发布 Markdown 的同步缓存，整个目录�
 
 src/
   app/
-    layout.tsx                 字体、全站外壳、读取公开摘要并承载会话 Provider
+    layout.tsx                 字体、全站外壳与轻量会话上下文（不加载目录与模型 SDK）
     globals.css                主题变量、基础样式与必要动画
-    page.tsx                   组装首页
+    page.tsx                   读取公开摘要、校验目录并组装首页
     _home/                     首页私有代码，不生成路由
       home-experience.tsx      首页交互区
-      conversation-provider.tsx 共享布局中的会话宿主
+      conversation-provider.tsx 共享布局中的轻量会话宿主（访问首页后按需加载运行时）
+      conversation-runtime.tsx 懒加载的 SDK Chat 运行时桥接
       use-conversation.ts     消息、请求状态、提交与清空
       conversation.ts         SDK Chat、成功判定及短历史投影
       topics.ts               快捷入口元数据
@@ -180,7 +181,8 @@ URL 是已提交条件的事实源，草稿不覆盖历史导航。原生 Histor
 - `content.server.ts` 使用 `server-only` 防止被客户端导入，文件读取和 Markdown 解析不会进入首页浏览器包。
 - 服务端给首页传递的是可序列化的公开摘要，不传正文、文件路径或草稿；模型只收到本次选中的文章资料。
 - `article-card.tsx` 只依赖公开数据类型、基础组件和链接组件，可供首页交互与服务端目录共同使用。
-- 文章打开动效由 `article-card-link.tsx` 的小型客户端入口与服务端 `article-reader.tsx` 的标题区共享 React ViewTransition 名称；只给实际点击的卡片命名，避免会话中重复文章冲突。正文解析仍在服务端，浏览器不支持视图过渡或用户要求减少动态效果时直接导航。依据 [Next.js 视图过渡指南](https://nextjs.org/docs/app/guides/view-transitions)。
+- 文章打开动效由 `article-transition.tsx` 的小型客户端入口与服务端 `article-reader.tsx` 的标题区共享 React ViewTransition 名称；只给实际点击的卡片命名，避免会话中重复文章冲突。文章与项目卡片采用 stretched-link 结构（`<article>` 为根、标题内放 `<Link>` / `<a>` 并以 `::after` 扩展整卡点击区），满足 WCAG 2.5.3 且正文解析仍在服务端；`article-reader.tsx` 同时剔除与 frontmatter `title` 完全重复的首行 Markdown `# ` 标题。浏览器不支持视图过渡或用户要求减少动态效果时直接导航。依据 [Next.js 视图过渡指南](https://nextjs.org/docs/app/guides/view-transitions) 与 [WCAG 2.5.3 Label in Name](https://www.w3.org/WAI/WCAG21/Understanding/label-in-name.html)。
+- `lib/answer/contract.ts` 持有零依赖的共享常量与类型，`lib/answer/schema.ts` 在此基础上定义 Zod 校验；根布局 `ConversationProvider` 与静态目录/阅读页不导入 `ai` / `@ai-sdk/react` / `zod`，访问首页后按需加载 `conversation-runtime.tsx`，Turnstile `<Script>` 仅在 `/api/answer/access` 返回 401 需要验证时按需挂载。
 - 不用一个混合导出的 `index.ts` 同时暴露内容查询、正文解析与客户端卡片。服务端查询入口与浏览器可用入口保持明确分离。
 - `globals.css` 仅保留主题定义、基础样式、全站容器 utility 和必要关键帧。业务布局使用 Tailwind，shadcn 提供基础组件，不承担问答或内容规则。
 
