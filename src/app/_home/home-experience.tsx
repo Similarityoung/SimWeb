@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn, textLanguage } from "@/lib/utils";
@@ -10,18 +10,22 @@ import { Introduction } from "./components/introduction";
 import { TopicShortcuts } from "./components/topic-shortcuts";
 import { Transcript } from "./components/transcript";
 import { Composer } from "./components/composer";
-import type { Question } from "./types";
+import type { PublicCatalog, Question } from "./types";
 
-export function HomeExperience() {
+export function HomeExperience({ catalog }: { catalog: PublicCatalog }) {
   const {
     messages,
     pending,
     submit,
     clear,
-    catalog,
+    activate,
     arrival,
     scrollPositionRef,
   } = useHomeConversation();
+
+  useEffect(() => {
+    activate(catalog);
+  }, [activate, catalog]);
   const [focused, setFocused] = useState(false);
   const [draft, setDraft] = useState("");
   const [hoveredTopic, setHoveredTopic] = useState<string>();
@@ -49,7 +53,7 @@ export function HomeExperience() {
     setDraft("");
     setHoveredTopic(undefined);
     if (question.type === "topic") setFocused(false);
-    void submit(question);
+    void submit(question, catalog);
   }
 
   function reset() {

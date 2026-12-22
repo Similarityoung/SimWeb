@@ -3,7 +3,7 @@
 import { ArrowUp } from "lucide-react";
 import { useRef } from "react";
 import { Button } from "@/components/ui/button";
-import { MAX_QUESTION_LENGTH, normalizeQuestion } from "@/lib/answer/schema";
+import { MAX_QUESTION_LENGTH, normalizeQuestion } from "@/lib/answer/contract";
 import { Input } from "@/components/ui/input";
 
 export function Composer({

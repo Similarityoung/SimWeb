@@ -4,10 +4,7 @@ import { SiteHeader } from "@/components/site/site-header";
 import { ThemeProvider } from "@/components/site/theme-provider";
 import { ArticleFocusManager } from "@/components/writing/article-focus-manager";
 import { site } from "@/config/site";
-import { projects } from "@/lib/projects/data";
-import { getArticleSummaries } from "@/lib/writing/content.server";
 import { ConversationProvider } from "@/app/_home/conversation-provider";
-import { validateCatalog } from "@/app/_home/catalog";
 import "./globals.css";
 
 const sans = localFont({
@@ -55,8 +52,6 @@ export const viewport: Viewport = {
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  const catalog = { projects, articles: getArticleSummaries() };
-  validateCatalog(catalog);
   return (
     <html
       lang="zh-CN"
@@ -72,7 +67,7 @@ export default function RootLayout({
         </a>
         <ArticleFocusManager />
         <ThemeProvider>
-          <ConversationProvider catalog={catalog}>
+          <ConversationProvider>
             <SiteHeader />
             {children}
           </ConversationProvider>

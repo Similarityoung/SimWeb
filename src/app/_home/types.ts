@@ -1,8 +1,8 @@
-import type { Answer } from "@/lib/answer/schema";
+import type { Answer } from "@/lib/answer/contract";
 import type { Project } from "@/lib/projects/types";
 import type { ArticleSummary } from "@/lib/writing/types";
 
-export type { TopicId, Question } from "@/lib/answer/schema";
+export type { TopicId, Question } from "@/lib/answer/contract";
 export type PublicCatalog = {
   projects: readonly Project[];
   articles: readonly ArticleSummary[];

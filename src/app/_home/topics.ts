@@ -1,4 +1,4 @@
-import { topicQuestions, type TopicId } from "@/lib/answer/schema";
+import { topicQuestions, type TopicId } from "@/lib/answer/contract";
 
 export const topics = (
   [
