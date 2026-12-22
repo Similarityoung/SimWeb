@@ -191,7 +191,11 @@ jobs:
           set -euo pipefail
           required_check_count="$(
             gh api "repos/${GITHUB_REPOSITORY}/rules/branches/main" \
-              --jq '[.[] | select(.type == "required_status_checks" or .type == "required_workflows")] | length'
+              --jq '([
+                .[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]?
+              ] + [
+                .[] | select(.type == "required_workflows") | .parameters.required_workflows[]?
+              ]) | length'
           )"
           auto_merge_enabled="$(
             gh pr view "$PR_URL" \
