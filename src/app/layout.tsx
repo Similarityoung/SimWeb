@@ -1,7 +1,8 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { SiteHeader } from "@/components/site/site-header";
 import { ThemeProvider } from "@/components/site/theme-provider";
+import { ArticleFocusManager } from "@/components/writing/article-focus-manager";
 import { site } from "@/config/site";
 import { projects } from "@/lib/projects/data";
 import { getArticleSummaries } from "@/lib/writing/content.server";
@@ -47,6 +48,10 @@ export const metadata: Metadata = {
   },
 };
 
+export const viewport: Viewport = {
+  colorScheme: "light dark",
+};
+
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
@@ -65,6 +70,7 @@ export default function RootLayout({
         >
           Skip to content
         </a>
+        <ArticleFocusManager />
         <ThemeProvider>
           <ConversationProvider catalog={catalog}>
             <SiteHeader />

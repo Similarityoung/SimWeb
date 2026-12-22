@@ -61,6 +61,16 @@ test("navigation matches server HTML through hydration, reloads, and page change
     expect(navigation.filter((link) => link.current === "page")).toEqual([
       expect.objectContaining({ href: route.active }),
     ]);
+    await expect(
+      page.locator('nav[aria-label="Main navigation"] [aria-current="page"]'),
+    ).toHaveCSS("text-decoration-line", "underline");
+    await expect(
+      page
+        .locator(
+          'nav[aria-label="Main navigation"] a:not([aria-current="page"])',
+        )
+        .first(),
+    ).toHaveCSS("text-decoration-line", "none");
     expect(navigation).toEqual(
       await readNavigation(page, await response!.text()),
     );
@@ -76,6 +86,28 @@ test("navigation matches server HTML through hydration, reloads, and page change
     await expect(
       page.locator('nav[aria-label="Main navigation"] [aria-current="page"]'),
     ).toHaveAttribute("href", path);
+    await expect(
+      page.locator('nav[aria-label="Main navigation"] [aria-current="page"]'),
+    ).toHaveCSS("text-decoration-line", "underline");
   }
   expect(hydrationErrors).toEqual([]);
+});
+
+test("current navigation item keeps a non-color cue in forced colors", async ({
+  page,
+}) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await page.goto("/notes");
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  const active = nav.locator('[aria-current="page"]');
+  const inactive = nav.locator('a:not([aria-current="page"])').first();
+
+  await expect(active).toHaveText("Notes");
+  await expect(active).toHaveCSS("text-decoration-line", "underline");
+  await expect(inactive).toHaveCSS("text-decoration-line", "none");
+  const [activeColor, inactiveColor] = await Promise.all([
+    active.evaluate((element) => getComputedStyle(element).color),
+    inactive.evaluate((element) => getComputedStyle(element).color),
+  ]);
+  expect(activeColor).toBe(inactiveColor);
 });

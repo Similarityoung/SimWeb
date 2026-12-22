@@ -54,4 +54,4 @@
 
 ## 验证
 
-运行 `npm run check`、`npm run format:check`，并在构建后运行 `npm run test:e2e`。重点覆盖桌面与小屏的目录、问答、阅读返回、刷新清空、主题与 Bot 的状态切换；视觉变化需在实际页面检查。
+运行 `npm run check`、`npm run format:check`，并在构建后运行 `npm run test:e2e`。现代 Web 指南相关回归使用 `npm run test:guidance`。重点覆盖桌面与小屏的目录、问答、阅读返回、刷新清空、主题与 Bot 的状态切换；视觉变化需在实际页面检查。

@@ -9,8 +9,15 @@ test("theme follows the system until chosen, then persists through reading and r
     if (message.type() === "error") errors.push(message.text());
   });
   await page.emulateMedia({ colorScheme: "dark" });
-  await page.goto("/");
+  const response = await page.goto("/");
+  expect(await response!.text()).toMatch(
+    /<meta name="color-scheme" content="light dark"\s*\/?>/,
+  );
   await expect(page.locator("html")).toHaveClass(/dark/);
+  await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute(
+    "content",
+    "light dark",
+  );
   await expect(
     page.getByRole("button", { name: "Switch to light theme" }),
   ).toBeVisible();
@@ -42,6 +49,10 @@ test("theme follows the system until chosen, then persists through reading and r
   await expect(page.locator("html")).toHaveClass(/dark/);
   await page.reload();
   await expect(page.locator("html")).toHaveClass(/dark/);
+  await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute(
+    "content",
+    "light dark",
+  );
   const colors = await page.evaluate(() => {
     const body = getComputedStyle(document.body);
     const title = document.querySelector("article h1")!;
@@ -62,6 +73,11 @@ test("theme follows the system until chosen, then persists through reading and r
   await expect(page.locator("html")).toHaveClass(/light/);
   await page.reload();
   await expect(page.locator("html")).toHaveClass(/light/);
+  expect(
+    await page
+      .locator("html")
+      .evaluate((element) => getComputedStyle(element).colorScheme),
+  ).toBe("light");
   expect(errors).toEqual([]);
 });
 
@@ -134,4 +150,26 @@ test("all navigation and theme controls fit at 320px on home and inner pages", a
       ).toBe(true);
     }
   }
+
+  await page.emulateMedia({ forcedColors: "active" });
+  const toggle = page.getByRole("button", {
+    name: /^Switch to (light|dark) theme$/,
+  });
+  const wasDark = await page
+    .locator("html")
+    .evaluate((element) => element.classList.contains("dark"));
+  await toggle.click();
+  await expect(page.locator("html")).toHaveClass(wasDark ? /light/ : /dark/);
+  expect(
+    await page.evaluate(() => {
+      const header = document.querySelector("body header")!;
+      return (
+        document.documentElement.scrollWidth <= innerWidth &&
+        [...header.querySelectorAll("a, button")].every((element) => {
+          const rect = element.getBoundingClientRect();
+          return rect.x >= 0 && rect.right <= innerWidth;
+        })
+      );
+    }),
+  ).toBe(true);
 });
