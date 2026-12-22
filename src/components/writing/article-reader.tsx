@@ -37,7 +37,11 @@ export function ArticleReader({
           >
             {article.date.slice(0, 10)}
           </time>
-          <h1 className="mt-4 text-[30px] leading-9 font-semibold tracking-tight sm:text-4xl sm:leading-10">
+          <h1
+            tabIndex={-1}
+            data-article-heading
+            className="mt-4 text-[30px] leading-9 font-semibold tracking-tight sm:text-4xl sm:leading-10"
+          >
             {article.title}
           </h1>
           <p className="mt-5 text-prose text-muted-foreground">

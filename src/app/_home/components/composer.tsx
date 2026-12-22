@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowUp } from "lucide-react";
+import { useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { MAX_QUESTION_LENGTH, normalizeQuestion } from "@/lib/answer/schema";
 import { Input } from "@/components/ui/input";
@@ -16,6 +17,8 @@ export function Composer({
   onChange: (value: string) => void;
   onSubmit: (text: string) => void;
 }) {
+  const composing = useRef(false);
+  const compositionEndedAt = useRef<number | null>(null);
   const text = normalizeQuestion(value);
   return (
     <form
@@ -38,9 +41,28 @@ export function Composer({
         placeholder="What would you like to know?"
         data-focus-ring="none"
         className="h-9 min-w-0 border-0 bg-transparent px-0 text-base shadow-none ring-0 placeholder:font-mono placeholder:text-body focus-visible:border-transparent sm:text-body dark:bg-transparent"
+        onCompositionStart={() => {
+          composing.current = true;
+          compositionEndedAt.current = null;
+        }}
+        onCompositionEnd={(event) => {
+          composing.current = false;
+          compositionEndedAt.current = event.timeStamp;
+        }}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && event.nativeEvent.isComposing)
+          if (event.key !== "Enter") return;
+          const recentlyComposed =
+            compositionEndedAt.current !== null &&
+            Math.abs(event.timeStamp - compositionEndedAt.current) < 500;
+          if (!recentlyComposed) compositionEndedAt.current = null;
+          if (
+            event.nativeEvent.isComposing ||
+            event.nativeEvent.keyCode === 229 ||
+            composing.current ||
+            recentlyComposed
+          ) {
             event.preventDefault();
+          }
         }}
       />
       <Button

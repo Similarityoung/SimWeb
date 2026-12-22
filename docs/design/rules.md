@@ -255,7 +255,8 @@ Claude 的三层配方：
 - `tailwind-merge` 已扩展 `theme.text` / `theme.radius`；`cn("text-body", "text-muted-foreground")` 与 `cn("rounded-md", "rounded-panel")` 有单测锁定。
 - `npm run check:design`：扫描 `src` 的裸色值与未定义 CSS 变量（`ENG-01`），以及任意圆角 / 时长 / 缓动值（`VIS-04` / `MOT-01` / `MOT-02`）；同时拦截 CSS 里的裸时长、裸 `ease-*` / `cubic-bezier()`，以及 `duration-200` 这类未走令牌的 utility；令牌定义与减动态归零值放行，注释、局部自定义属性、vendor 目录不误报。
 - `npm run test:ui`：无头 Playwright（desktop / mobile），覆盖 A11Y-01 名称、INT-04 320px、MOT-04 减动态、STATE-01 五态、VIS-05 的 1x / 2x 焦点环宽度、TYPE-01 的会话 / 卡片 / 文章字号与行高。
-- `.github/workflows/ui.yml`：PR / push 到 main 跑 `design` 与 `ui` 两个 job；design job 含 `check:design`、Prettier、ESLint、类型与单测；UI job 注入 Turnstile 测试键、安装 Chromium，失败上传 `playwright-report` 与 `test-results`。
+- `npm run test:guidance`：聚焦 modern-web-guidance 回归，覆盖文章焦点路由、IME Enter 守卫、导航非颜色当前态、首屏 `color-scheme`、隐藏滚动条提示对比度与内容卡片语义；desktop / mobile 双项目运行。
+- `.github/workflows/ui.yml`：PR / push 到 main 跑 `design` 与 `ui` 两个 job；design job 含 `check:design`、Prettier、ESLint、类型与单测；UI job 注入 Turnstile 测试键、安装 Chromium，运行 `test:ui` 与 `test:guidance`，失败上传 `playwright-report` 与 `test-results`。
 
 仍需人工完成：
 

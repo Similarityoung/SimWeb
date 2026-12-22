@@ -127,6 +127,33 @@ test("direct and refreshed articles use a directory return", async ({
   ).toBeVisible();
 });
 
+test("keyboard article navigation moves focus to the new heading", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: /^Notes/ }).click();
+  const note = page.getByTestId("exchange").first().getByRole("link").first();
+  await expect(note).toBeVisible();
+  const title = await note.getAttribute("aria-label");
+  await note.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(note).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\?from=conversation$/);
+  const heading = page.getByRole("heading", { level: 1, name: title! });
+  await expect(heading).toBeFocused();
+  await expect(heading).toHaveAttribute("tabindex", "-1");
+  await expect
+    .poll(() =>
+      heading.evaluate((element) => element.matches(":focus-visible")),
+    )
+    .toBe(true);
+
+  await page.goto("/notes/interview-llm-prompt");
+  await expect(page.getByRole("heading", { level: 1 })).not.toBeFocused();
+});
+
 test("Obsidian links open published articles without reloading the page", async ({
   page,
 }) => {
@@ -147,6 +174,73 @@ test("Obsidian links open published articles without reloading the page", async 
     "data-navigation-probe",
     "same-document",
   );
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+});
+
+test("article focus preserves restored history scroll positions", async ({
+  page,
+}) => {
+  await page.goto("/notes/interview-agent-architecture-tools");
+  const link = page.getByRole("link", {
+    name: "范式说明与课程中的框架示例",
+  });
+  await link.scrollIntoViewIfNeeded();
+  const previousScroll = await page.evaluate(() => Math.round(scrollY));
+  expect(previousScroll).toBeGreaterThan(0);
+
+  await link.click();
+  await expect(page).toHaveURL(/\/notes\/agent-patterns-and-frameworks$/);
+  const nextHeading = page.getByRole("heading", {
+    level: 1,
+    name: "开发范式与框架",
+  });
+  await expect(nextHeading).toBeFocused();
+  await expect.poll(() => page.evaluate(() => Math.round(scrollY))).toBe(0);
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/notes\/interview-agent-architecture-tools$/);
+  const previousHeading = page.getByRole("heading", {
+    level: 1,
+    name: "Agent 架构与工具",
+  });
+  await expect(previousHeading).toBeFocused();
+  await expect
+    .poll(async () =>
+      page.evaluate(
+        (expected) => Math.abs(Math.round(scrollY) - expected),
+        previousScroll,
+      ),
+    )
+    .toBeLessThanOrEqual(1);
+
+  await page.goForward();
+  await expect(page).toHaveURL(/\/notes\/agent-patterns-and-frameworks$/);
+  await expect(nextHeading).toBeFocused();
+});
+
+test("writing and project cards use article roots", async ({ page }) => {
+  await page.goto("/notes");
+  await expect(
+    page.locator("main a[aria-label] article").first(),
+  ).toBeAttached();
+
+  await page.goto("/projects");
+  await expect(
+    page.locator("main a[aria-label] article").first(),
+  ).toBeAttached();
+  await expect(
+    page.getByRole("article", { name: "Xianyu AI Engineering" }),
+  ).toBeAttached();
+  await expect(page.locator("article article")).toHaveCount(0);
+
+  await page.goto("/");
+  await page.getByRole("button", { name: /^Projects/ }).click();
+  await expect(
+    page.getByRole("article", { name: "Xianyu AI Engineering" }),
+  ).toBeAttached();
+  await expect(
+    page.getByTestId("exchange").locator("a[aria-label] article").first(),
+  ).toBeAttached();
 });
 
 test("topic submission and clearing also clear the unfinished input", async ({
