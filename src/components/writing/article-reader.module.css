@@ -39,8 +39,9 @@
   --code-title: #d9b17e;
 }
 
-/* Prose wraps long identifiers; code blocks keep their own scroll area. */
-.article pre {
+/* Prose wraps long identifiers; code blocks and tables keep their own scroll area. */
+.article pre,
+.article table {
   overflow-wrap: normal;
 }
 

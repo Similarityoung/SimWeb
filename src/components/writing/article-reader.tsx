@@ -33,7 +33,7 @@ export function ArticleReader({
         <header className="mt-5 mb-12 border-b pb-9">
           <time
             dateTime={article.date}
-            className="font-mono text-caption text-muted-foreground"
+            className="font-mono text-caption tabular-nums text-muted-foreground"
           >
             {article.date.slice(0, 10)}
           </time>
@@ -70,7 +70,11 @@ export function ArticleReader({
                 !code.properties.className.includes("language-mermaid") ||
                 source?.type !== "text"
               )
-                return <pre {...props}>{children}</pre>;
+                return (
+                  <pre {...props} tabIndex={0}>
+                    {children}
+                  </pre>
+                );
 
               try {
                 const { svg } = render(source.value, {
@@ -82,6 +86,7 @@ export function ArticleReader({
                 return (
                   <div
                     className={styles.mermaid}
+                    tabIndex={0}
                     dangerouslySetInnerHTML={{ __html: svg }}
                   />
                 );
@@ -113,7 +118,7 @@ export function ArticleReader({
             table: ({ children, node, ...props }) => {
               void node;
               return (
-                <div className="overflow-x-auto">
+                <div className="overflow-x-auto" tabIndex={0}>
                   <table {...props}>{children}</table>
                 </div>
               );

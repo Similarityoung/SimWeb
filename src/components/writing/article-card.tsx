@@ -23,7 +23,7 @@ export function ArticleCard({
     <time
       dateTime={article.date}
       lang="en"
-      className="shrink-0 whitespace-nowrap font-mono text-caption text-muted-foreground"
+      className="shrink-0 whitespace-nowrap font-mono text-caption tabular-nums text-muted-foreground"
     >
       {new Date(article.date).toLocaleDateString("en-US", {
         year: "numeric",
@@ -41,7 +41,7 @@ export function ArticleCard({
     >
       <Card
         className={cn(
-          "card-lift h-full p-5 shadow-none group-hover:border-foreground/30 group-hover:bg-muted/50 group-focus-visible:border-foreground/30 group-focus-visible:bg-muted/50",
+          "card-lift h-full p-5 group-hover:border-foreground/30 group-hover:bg-muted/50 group-focus-visible:border-foreground/30 group-focus-visible:bg-muted/50",
           layout === "directory" ? "gap-0 sm:px-6" : "gap-4",
         )}
       >
@@ -49,7 +49,7 @@ export function ArticleCard({
           <div className="flex items-center justify-between gap-4 text-muted-foreground">
             {date}
             <ArrowUpRight
-              className="size-4 transition-colors group-hover:text-accent"
+              className="size-4 transition-colors group-hover:text-accent group-focus-visible:text-accent"
               strokeWidth={1.5}
               aria-hidden
             />
@@ -57,7 +57,7 @@ export function ArticleCard({
         )}
         <Heading
           lang="zh-CN"
-          className="text-card-title font-medium tracking-tight transition-colors group-hover:text-accent"
+          className="text-card-title font-medium tracking-tight transition-colors group-hover:text-accent group-focus-visible:text-accent"
         >
           {article.title}
         </Heading>

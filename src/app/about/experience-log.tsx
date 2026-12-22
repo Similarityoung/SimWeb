@@ -20,7 +20,7 @@ export function ExperienceLog() {
           <div className="sm:flex sm:items-baseline sm:gap-4">
             <time
               dateTime={entry.date.replace(".", "-")}
-              className="block shrink-0 font-mono text-caption text-muted-foreground"
+              className="block shrink-0 font-mono text-caption tabular-nums text-muted-foreground"
             >
               {entry.date}
             </time>

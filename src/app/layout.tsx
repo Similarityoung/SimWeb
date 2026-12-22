@@ -66,7 +66,7 @@ export default function RootLayout({
       <body lang="en">
         <a
           href="#main-content"
-          className="sr-only fixed top-2 left-4 z-10 rounded-md bg-foreground px-4 py-3 text-background focus:not-sr-only"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-4 focus:z-50 focus:rounded-md focus:bg-foreground focus:px-4 focus:py-3 focus:text-body focus:text-background"
         >
           Skip to content
         </a>

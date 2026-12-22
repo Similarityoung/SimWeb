@@ -29,7 +29,7 @@ export function ProjectCard({
     layout === "directory" ? (
       <Card
         aria-label={project.href ? undefined : project.title}
-        className="card-lift grid h-full grid-cols-[1.75rem_minmax(0,1fr)_1rem] items-start gap-x-3 gap-y-4 p-5 shadow-none group-hover:border-foreground/30 group-hover:bg-muted/50 group-focus-visible:border-foreground/30 group-focus-visible:bg-muted/50 sm:grid-cols-[2rem_minmax(0,1fr)_1.25rem] sm:gap-x-4 sm:px-6"
+        className="card-lift grid h-full grid-cols-[1.75rem_minmax(0,1fr)_1rem] items-start gap-x-3 gap-y-4 p-5 group-hover:border-foreground/30 group-hover:bg-muted/50 group-focus-visible:border-foreground/30 group-focus-visible:bg-muted/50 sm:grid-cols-[2rem_minmax(0,1fr)_1.25rem] sm:gap-x-4 sm:px-6"
       >
         <Icon
           className="mt-0.5 size-7 text-foreground-soft transition-colors group-hover:text-accent group-focus-visible:text-accent sm:size-8"
@@ -70,7 +70,7 @@ export function ProjectCard({
     ) : (
       <Card
         aria-label={project.href ? undefined : project.title}
-        className="card-lift h-full gap-5 p-5 shadow-none group-hover:border-foreground/30 group-hover:bg-muted/50 group-focus-visible:border-foreground/30 group-focus-visible:bg-muted/50"
+        className="card-lift h-full gap-5 p-5 group-hover:border-foreground/30 group-hover:bg-muted/50 group-focus-visible:border-foreground/30 group-focus-visible:bg-muted/50"
       >
         <div className="flex items-start justify-between gap-3">
           <Icon
@@ -80,7 +80,7 @@ export function ProjectCard({
           />
           {project.href && (
             <ArrowUpRight
-              className="size-4 text-muted-foreground transition-colors group-hover:text-accent"
+              className="size-4 text-muted-foreground transition-colors group-hover:text-accent group-focus-visible:text-accent"
               strokeWidth={1.5}
               aria-hidden
             />
