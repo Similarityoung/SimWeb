@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: sync-writing
@@ -16,11 +16,24 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
+      - name: Create GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.SYNC_APP_ID }}
+          private-key: ${{ secrets.SYNC_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.repository }}
+          permission-contents: write
+          permission-pull-requests: write
+
       - name: Check out SimWeb main
         uses: actions/checkout@v5
         with:
           ref: main
           path: site
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
 
       - name: Check out article source
         uses: actions/checkout@v5
@@ -47,13 +60,194 @@ jobs:
           npm run sync:writing -- ../source
           npm run check
 
-      - name: Commit changed articles
+      - name: Validate changed paths
+        id: changes
         working-directory: site
         run: |
-          git add -A content
-          if git diff --cached --quiet; then
-            echo "No article changes"
-            exit 0
+          set -euo pipefail
+          unexpected="$(
+            {
+              git diff --name-only -z --no-renames
+              git diff --cached --name-only -z --no-renames
+              git ls-files --others --exclude-standard -z
+            } | while IFS= read -r -d '' path; do
+              case "$path" in
+                content/*) ;;
+                *) printf '%s\n' "$path" ;;
+              esac
+            done
+          )"
+          if [[ -n "$unexpected" ]]; then
+            echo "::error title=Unexpected changes::Sync produced changes outside content/"
+            printf '%s\n' "$unexpected"
+            exit 1
           fi
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'content: sync published writing'
-          git push origin HEAD:main
+
+          git add -A -- content
+          if git diff --cached --quiet -- content; then
+            echo "No article changes"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Configure Git for the sync app
+        if: steps.changes.outputs.changed == 'true'
+        working-directory: site
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: |
+          set -euo pipefail
+          app_user_id="$(gh api "/users/${APP_SLUG}[bot]" --jq .id)"
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${app_user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          gh auth setup-git
+
+      - name: Commit synced articles
+        if: steps.changes.outputs.changed == 'true'
+        working-directory: site
+        run: |
+          set -euo pipefail
+          git switch --create automation/sync-writing
+          git commit -m "content: sync published writing"
+
+      - name: Find open sync pull request
+        id: open-pr
+        if: steps.changes.outputs.changed == 'true'
+        working-directory: site
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          pr_url="$(
+            gh pr list \
+              --state open \
+              --base main \
+              --head automation/sync-writing \
+              --json url,isCrossRepository \
+              --jq '[.[] | select(.isCrossRepository == false)][0].url // ""'
+          )"
+          echo "url=${pr_url}" >> "$GITHUB_OUTPUT"
+
+      - name: Push sync branch safely
+        if: steps.changes.outputs.changed == 'true'
+        working-directory: site
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          branch="automation/sync-writing"
+          remote_sha="$(git ls-remote --heads origin "refs/heads/${branch}" | cut -f1)"
+          git push \
+            --force-with-lease="refs/heads/${branch}:${remote_sha}" \
+            origin "HEAD:refs/heads/${branch}"
+
+      - name: Create or update sync pull request
+        id: pull-request
+        if: steps.changes.outputs.changed == 'true'
+        working-directory: site
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          EXISTING_PR_URL: ${{ steps.open-pr.outputs.url }}
+        run: |
+          set -euo pipefail
+          body_file="${RUNNER_TEMP}/sync-writing-pr.md"
+          cat > "$body_file" <<'EOF'
+          ## 自动内容同步
+
+          本 PR 由 `Sync writing` 工作流使用 GitHub App 创建或更新。
+
+          - 来源：`Similarityoung/Obisidian-Open` 的 `main`
+          - 变更范围：仅 `content/` 下的已发布文章
+          - 验证：工作流已执行 `npm run sync:writing -- ../source` 与 `npm run check`
+          - 合并：`main` 已配置必需检查时启用 auto-merge，并在检查通过后自动合并；不请求人工审批
+          - 检查失败或与 `main` 冲突时，PR 保持打开且不会合并
+          EOF
+
+          if [[ -n "$EXISTING_PR_URL" ]]; then
+            gh pr edit "$EXISTING_PR_URL" \
+              --title "content: sync published writing" \
+              --body-file "$body_file"
+            pr_url="$EXISTING_PR_URL"
+          else
+            pr_url="$(
+              gh pr create \
+                --base main \
+                --head automation/sync-writing \
+                --title "content: sync published writing" \
+                --body-file "$body_file"
+            )"
+          fi
+          echo "url=${pr_url}" >> "$GITHUB_OUTPUT"
+
+      - name: Enable auto-merge after required checks
+        if: steps.changes.outputs.changed == 'true'
+        working-directory: site
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_URL: ${{ steps.pull-request.outputs.url }}
+        run: |
+          set -euo pipefail
+          required_check_count="$(
+            gh api "repos/${GITHUB_REPOSITORY}/rules/branches/main" \
+              --jq '([
+                .[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]?
+              ] + [
+                .[] | select(.type == "required_workflows") | .parameters.required_workflows[]?
+              ]) | length'
+          )"
+          auto_merge_enabled="$(
+            gh pr view "$PR_URL" \
+              --json autoMergeRequest \
+              --jq 'if .autoMergeRequest == null then "false" else "true" end'
+          )"
+
+          if [[ ! "$required_check_count" =~ ^[1-9][0-9]*$ ]]; then
+            if [[ "$auto_merge_enabled" == "true" ]]; then
+              gh pr merge "$PR_URL" --disable-auto
+            fi
+            echo "::error title=Required checks missing::main has no required checks. PR left open; configure required checks before enabling auto-merge."
+            exit 1
+          fi
+
+          case "$auto_merge_enabled" in
+            true)
+              echo "Auto-merge is already enabled for ${PR_URL}"
+              ;;
+            false)
+              gh pr merge "$PR_URL" --auto --squash
+              ;;
+            *)
+              echo "::error title=Auto-merge state unknown::Could not determine auto-merge state for ${PR_URL}."
+              exit 1
+              ;;
+          esac
+
+      - name: Report sync pull request
+        if: always() && steps.pull-request.outputs.url != ''
+        working-directory: site
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_URL: ${{ steps.pull-request.outputs.url }}
+        run: |
+          set -euo pipefail
+          merge_state="$(
+            gh pr view "$PR_URL" \
+              --json mergeStateStatus \
+              --jq .mergeStateStatus
+          )"
+          auto_merge="$(
+            gh pr view "$PR_URL" \
+              --json autoMergeRequest \
+              --jq 'if .autoMergeRequest == null then "disabled" else "enabled" end'
+          )"
+          {
+            echo "### Automatic writing sync"
+            echo ""
+            echo "- Pull request: ${PR_URL}"
+            echo "- Merge state: ${merge_state}"
+            echo "- Auto-merge: ${auto_merge}"
+            echo ""
+            echo "If required checks fail or conflicts exist, the PR remains open and is not merged."
+          } >> "$GITHUB_STEP_SUMMARY"
