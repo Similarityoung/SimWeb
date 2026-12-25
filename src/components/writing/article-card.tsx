@@ -19,19 +19,25 @@ export function ArticleCard({
   layout?: "compact" | "directory";
 }) {
   const Heading = layout === "directory" ? "h2" : "h3";
+  const categories = [...new Set(article.categories)];
   const tags = [...new Set(article.tags)];
+  const compactMeta = tags.length > 0 ? tags : categories;
+  const dateLabel = new Date(article.date).toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
   const date = (
     <time
       dateTime={article.date}
       lang="en"
-      className="shrink-0 whitespace-nowrap font-mono text-caption tabular-nums text-muted-foreground"
+      className={cn(
+        "shrink-0 whitespace-nowrap font-mono text-caption tabular-nums text-muted-foreground",
+        layout === "directory" && "ml-auto",
+      )}
     >
-      {new Date(article.date).toLocaleDateString("en-US", {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-        timeZone: "UTC",
-      })}
+      {dateLabel}
     </time>
   );
   return (
@@ -75,21 +81,42 @@ export function ArticleCard({
           {article.summary}
         </p>
         {layout === "directory" ? (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 text-caption text-muted-foreground">
-            <div className="flex flex-wrap items-center gap-1.5" lang="zh-CN">
-              {tags.slice(0, 3).map((tag) => (
-                <span key={tag} className="rounded-sm bg-muted px-1.5 py-0.5">
-                  {tag}
-                </span>
-              ))}
-              {tags.length > 3 && <span>+{tags.length - 3}</span>}
-            </div>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-caption text-muted-foreground">
+            {(categories.length > 0 || tags.length > 0) && (
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                {categories.length > 0 && (
+                  <span
+                    className="font-mono text-foreground-soft break-words"
+                    lang="en"
+                  >
+                    {categories.join(" / ")}
+                  </span>
+                )}
+                {categories.length > 0 && tags.length > 0 && (
+                  <span aria-hidden="true" className="text-border-strong">
+                    ·
+                  </span>
+                )}
+                {tags.slice(0, 3).map((tag) => (
+                  <span
+                    key={tag}
+                    lang="zh-CN"
+                    className="rounded-sm bg-muted px-1.5 py-0.5 font-mono"
+                  >
+                    {tag}
+                  </span>
+                ))}
+                {tags.length > 3 && (
+                  <span className="font-mono">+{tags.length - 3}</span>
+                )}
+              </div>
+            )}
             {date}
           </div>
-        ) : tags.length > 0 ? (
+        ) : compactMeta.length > 0 ? (
           <p className="mt-auto font-mono text-caption text-muted-foreground">
-            {tags.slice(0, 3).join(" / ")}
-            {tags.length > 3 && ` +${tags.length - 3}`}
+            {compactMeta.slice(0, 3).join(" / ")}
+            {compactMeta.length > 3 && ` +${compactMeta.length - 3}`}
           </p>
         ) : null}
       </Card>

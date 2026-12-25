@@ -19,6 +19,8 @@ import {
   directoryFacets,
   directoryHref,
   readDirectoryQuery,
+  resolveDirectoryQuery,
+  type DirectoryFacets,
   type DirectoryPage,
   type DirectoryQuery,
 } from "@/lib/writing/directory";
@@ -27,7 +29,8 @@ import { searchDirectory } from "@/lib/writing/search.client";
 import type { ArticleSummary, WritingKind } from "@/lib/writing/types";
 
 type SearchResult =
-  { key: string; page: DirectoryPage } | { key: string; error: true };
+  | { key: string; page: DirectoryPage; facets: DirectoryFacets }
+  | { key: string; error: true };
 type FilterChange = { field: "category" | "tag"; value?: string };
 
 export function DirectoryClient({
@@ -40,12 +43,17 @@ export function DirectoryClient({
   const params = useSearchParams();
   const location = params.toString();
   const query = useMemo(
-    () => readDirectoryQuery(kind, new URLSearchParams(location)),
-    [kind, location],
+    () =>
+      resolveDirectoryQuery(
+        kind,
+        readDirectoryQuery(kind, new URLSearchParams(location)),
+        articles,
+      ),
+    [articles, kind, location],
   );
-  const facets = useMemo(
-    () => directoryFacets(articles, kind),
-    [articles, kind],
+  const browseFacets = useMemo(
+    () => directoryFacets(articles, kind, query),
+    [articles, kind, query],
   );
   const browse = useMemo(
     () => (query.q ? null : browseDirectory(articles, kind, query)),
@@ -63,6 +71,13 @@ export function DirectoryClient({
   const requestKey = directoryHref(kind, query);
   const current = result?.key === requestKey ? result : null;
   const page = browse ?? (current && "page" in current ? current.page : null);
+  const facets = query.q
+    ? current && "facets" in current
+      ? current.facets
+      : result && "facets" in result && result.page.query.q === query.q
+        ? result.facets
+        : browseFacets
+    : browseFacets;
   const failed = !!query.q && !!current && "error" in current;
   const pending = !page && !failed;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -72,6 +87,14 @@ export function DirectoryClient({
   const restore = useRef<string | null>(null);
   const pageTop = useRef(false);
   const resultsElement = useRef<HTMLDivElement>(null);
+
+  function readLocationQuery() {
+    return resolveDirectoryQuery(
+      kind,
+      readDirectoryQuery(kind, new URLSearchParams(window.location.search)),
+      articles,
+    );
+  }
 
   function cancelInput() {
     if (timer.current) clearTimeout(timer.current);
@@ -83,9 +106,10 @@ export function DirectoryClient({
     if (window.location.pathname !== `/${kind}`) return;
     queuedFilter.current = null;
     restore.current = null;
-    const href = directoryHref(kind, next);
-    const nextLocation = directoryHref(kind, { ...next, page: 1 });
-    setEditing({ location: nextLocation, text: next.q.trim() });
+    const resolved = resolveDirectoryQuery(kind, next, articles);
+    const href = directoryHref(kind, resolved);
+    const nextLocation = directoryHref(kind, { ...resolved, page: 1 });
+    setEditing({ location: nextLocation, text: resolved.q });
     if (`${window.location.pathname}${window.location.search}` !== href) {
       generation.current += 1;
       window.history[mode === "push" ? "pushState" : "replaceState"](
@@ -99,10 +123,7 @@ export function DirectoryClient({
   }
 
   function submitText(text: string) {
-    const latest = readDirectoryQuery(
-      kind,
-      new URLSearchParams(window.location.search),
-    );
+    const latest = readLocationQuery();
     commit({ ...latest, q: text, page: 1 }, "replace");
   }
 
@@ -111,10 +132,7 @@ export function DirectoryClient({
     if (!composing.current) {
       const expectedLocation = inputLocation;
       timer.current = setTimeout(() => {
-        const latest = readDirectoryQuery(
-          kind,
-          new URLSearchParams(window.location.search),
-        );
+        const latest = readLocationQuery();
         if (directoryHref(kind, { ...latest, page: 1 }) === expectedLocation)
           submitText(text);
       }, 300);
@@ -127,10 +145,7 @@ export function DirectoryClient({
       queuedFilter.current = { field, value };
       return;
     }
-    const latest = readDirectoryQuery(
-      kind,
-      new URLSearchParams(window.location.search),
-    );
+    const latest = readLocationQuery();
     commit({ ...latest, q: draft, [field]: value, page: 1 }, "push");
   }
 
@@ -141,9 +156,10 @@ export function DirectoryClient({
       queuedFilter.current = null;
       composing.current = false;
       generation.current += 1;
-      const next = readDirectoryQuery(
+      const next = resolveDirectoryQuery(
         kind,
-        new URLSearchParams(window.location.search),
+        readDirectoryQuery(kind, new URLSearchParams(window.location.search)),
+        articles,
       );
       setEditing({
         location: directoryHref(kind, { ...next, page: 1 }),
@@ -156,7 +172,7 @@ export function DirectoryClient({
       window.removeEventListener("popstate", navigate);
       if (timer.current) clearTimeout(timer.current);
     };
-  }, [kind]);
+  }, [articles, kind]);
 
   useEffect(() => {
     restore.current = window.location.hash.slice(1) || null;
@@ -185,7 +201,11 @@ export function DirectoryClient({
       window.location.pathname === `/${kind}` &&
       directoryHref(
         kind,
-        readDirectoryQuery(kind, new URLSearchParams(window.location.search)),
+        resolveDirectoryQuery(
+          kind,
+          readDirectoryQuery(kind, new URLSearchParams(window.location.search)),
+          articles,
+        ),
       ) === requestKey;
     function canonicalize(next: DirectoryPage) {
       if (!isCurrent()) return;
@@ -201,8 +221,12 @@ export function DirectoryClient({
       searchDirectory(articles, kind, query)
         .then((next) => {
           if (!isCurrent()) return;
-          setResult({ key: directoryHref(kind, next.query), page: next });
-          canonicalize(next);
+          setResult({
+            key: directoryHref(kind, next.page.query),
+            page: next.page,
+            facets: next.facets,
+          });
+          canonicalize(next.page);
         })
         .catch(() => {
           if (isCurrent()) setResult({ key: requestKey, error: true });
@@ -250,7 +274,6 @@ export function DirectoryClient({
           kind={kind}
           query={query}
           facets={facets}
-          total={articles.length}
           onSelect={selectFilter}
         />
       }
@@ -283,10 +306,7 @@ export function DirectoryClient({
             if (filter)
               commit(
                 {
-                  ...readDirectoryQuery(
-                    kind,
-                    new URLSearchParams(window.location.search),
-                  ),
+                  ...readLocationQuery(),
                   q: text,
                   [filter.field]: filter.value,
                   page: 1,
@@ -302,8 +322,12 @@ export function DirectoryClient({
         <DirectoryActiveFilters
           query={query}
           onClear={(field) => {
-            if (field) selectFilter(field);
-            else {
+            if (field === "q") {
+              composing.current = false;
+              submitText("");
+            } else if (field) {
+              selectFilter(field);
+            } else {
               composing.current = false;
               commit({ q: "", page: 1 }, "push");
             }
@@ -315,17 +339,13 @@ export function DirectoryClient({
           role="status"
           aria-live="polite"
           aria-atomic="true"
-          className={
-            kind === "notes"
-              ? "mb-4 min-h-5 text-footnote text-muted-foreground"
-              : "sr-only"
-          }
+          className="sr-only"
         >
           {pending
             ? "Searching…"
             : failed
               ? "Search unavailable"
-              : `${page?.total ?? 0} ${page?.total === 1 ? kind.slice(0, -1) : kind}${query.q ? " · By relevance" : " · Latest first"}`}
+              : `${page?.total ?? 0} ${page?.total === 1 ? kind.slice(0, -1) : kind}${query.q ? " matching search" : ""}`}
         </p>
         {failed ? (
           <div role="alert" className="rounded-panel border p-6">
