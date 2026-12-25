@@ -1,4 +1,4 @@
-import { answerErrors } from "@/lib/answer/schema";
+import { answerErrors } from "@/lib/answer/contract";
 
 export interface TurnstileApi {
   render: (

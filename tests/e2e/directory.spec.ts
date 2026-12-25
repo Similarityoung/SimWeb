@@ -52,7 +52,7 @@ test("ordinary browsing stays local and reading returns to the same page and art
   await expect(page).toHaveURL(/\/notes\?page=2$/);
   await expect(results(page).getByRole("link")).toHaveCount(10);
   const articleLink = results(page).getByRole("link").first();
-  const title = await articleLink.getAttribute("aria-label");
+  const title = (await articleLink.textContent())?.trim();
   const href = await articleLink.getAttribute("href");
   expect(title).toBeTruthy();
   expect(href).toBeTruthy();
@@ -229,7 +229,7 @@ test("Thoughts is a minimal timeline and ignores search and metadata parameters"
   expect(searchRequests).toEqual([]);
 
   const link = results(page).getByRole("link").last();
-  const title = await link.getAttribute("aria-label");
+  const title = (await link.textContent())?.trim();
   await link.click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(title!);
   await page
@@ -421,7 +421,7 @@ test("full-text pages load only their results and restore a cold search after re
     Math.min(total - 10, 10),
   );
   const article = results(page).getByRole("link").first();
-  const title = await article.getAttribute("aria-label");
+  const title = (await article.textContent())?.trim();
   expect(firstTitles).not.toContain(title);
   await article.click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(title!);

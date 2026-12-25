@@ -38,7 +38,12 @@ export function SiteHeader() {
         })}
       </nav>
       <div className="flex shrink-0 items-center gap-0.5 sm:gap-2">
-        <Button asChild variant="ghost" size="icon" className="h-11 w-8 sm:w-9">
+        <Button
+          asChild
+          variant="ghost"
+          size="icon"
+          className="h-11 w-8 min-[380px]:w-9"
+        >
           <a
             href={site.github}
             aria-label="GitHub profile"

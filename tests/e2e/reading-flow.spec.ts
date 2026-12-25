@@ -20,7 +20,7 @@ test("conversation survives reading and navigation, then clears on reload", asyn
     .fill("Show me your projects");
   await page.getByRole("button", { name: "Send question" }).click();
   await expect(page.getByTestId("exchange")).toHaveCount(2);
-  const noteTitle = await firstNote.getAttribute("aria-label");
+  const noteTitle = (await firstNote.textContent())?.trim();
   const noteHref = await firstNote.getAttribute("href");
   expect(noteHref).toMatch(/\?from=conversation$/);
   await expect(
@@ -85,7 +85,7 @@ test("menus open full catalogs, cards have the expected destinations, and direct
     .getByRole("region", { name: "All articles" })
     .getByRole("link")
     .first();
-  const thoughtTitle = await firstThought.getAttribute("aria-label");
+  const thoughtTitle = (await firstThought.textContent())?.trim();
   await firstThought.click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     thoughtTitle!,
@@ -134,7 +134,7 @@ test("keyboard article navigation moves focus to the new heading", async ({
   await page.getByRole("button", { name: /^Notes/ }).click();
   const note = page.getByTestId("exchange").first().getByRole("link").first();
   await expect(note).toBeVisible();
-  const title = await note.getAttribute("aria-label");
+  const title = (await note.textContent())?.trim();
   await note.focus();
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Tab");
@@ -218,16 +218,16 @@ test("article focus preserves restored history scroll positions", async ({
   await expect(nextHeading).toBeFocused();
 });
 
-test("writing and project cards use article roots", async ({ page }) => {
+test("writing and project cards use article roots with stretched heading links", async ({
+  page,
+}) => {
   await page.goto("/notes");
-  await expect(
-    page.locator("main a[aria-label] article").first(),
-  ).toBeAttached();
+  await expect(page.locator("main article h2 a").first()).toBeAttached();
+  await expect(page.locator("main a article")).toHaveCount(0);
 
   await page.goto("/projects");
-  await expect(
-    page.locator("main a[aria-label] article").first(),
-  ).toBeAttached();
+  await expect(page.locator("main article h2 a").first()).toBeAttached();
+  await expect(page.locator("main a article")).toHaveCount(0);
   await expect(
     page.getByRole("article", { name: "Xianyu AI Engineering" }),
   ).toBeAttached();
@@ -239,8 +239,11 @@ test("writing and project cards use article roots", async ({ page }) => {
     page.getByRole("article", { name: "Xianyu AI Engineering" }),
   ).toBeAttached();
   await expect(
-    page.getByTestId("exchange").locator("a[aria-label] article").first(),
+    page.getByTestId("exchange").locator("article h3 a").first(),
   ).toBeAttached();
+  await expect(page.getByTestId("exchange").locator("a article")).toHaveCount(
+    0,
+  );
 });
 
 test("topic submission and clearing also clear the unfinished input", async ({

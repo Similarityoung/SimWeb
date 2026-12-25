@@ -1,4 +1,4 @@
-import type { ContentReference } from "@/lib/answer/schema";
+import type { ContentReference } from "@/lib/answer/contract";
 import type { PublicCatalog, ResolvedContent } from "./types";
 
 export function resolveReference(

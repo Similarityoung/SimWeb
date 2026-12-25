@@ -1,7 +1,9 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import {
   createContext,
+  useCallback,
   useContext,
   useRef,
   useState,
@@ -10,28 +12,43 @@ import {
 } from "react";
 import { usePathname } from "next/navigation";
 import { initialVisit, nextVisit, type HomeVisit } from "./home-visit";
-import { useConversation } from "./use-conversation";
 import { useTurnstile } from "./use-turnstile";
-import type { PublicCatalog } from "./types";
+import type { RuntimeActions, RuntimeSnapshot } from "./conversation-runtime";
+import type { Message, PublicCatalog, Question } from "./types";
 
-const ConversationContext = createContext<
-  | (ReturnType<typeof useConversation> & {
-      catalog: PublicCatalog;
-      arrival: HomeVisit["arrival"];
-      scrollPositionRef: RefObject<{ messageId?: string; top: number }>;
-    })
-  | null
->(null);
+const ConversationRuntime = dynamic(
+  () => import("./conversation-runtime").then((mod) => mod.ConversationRuntime),
+  { ssr: false },
+);
 
-export function ConversationProvider({
-  catalog,
-  children,
-}: {
-  catalog: PublicCatalog;
-  children: ReactNode;
-}) {
+const IDLE_SNAPSHOT: RuntimeSnapshot = {
+  messages: [],
+  pending: false,
+  status: "ready",
+};
+
+type HomeConversationContext = {
+  messages: readonly Message[];
+  pending: boolean;
+  status: string;
+  submit: (question: Question, catalog: PublicCatalog) => void;
+  clear: () => void;
+  activate: (catalog: PublicCatalog) => void;
+  arrival: HomeVisit["arrival"];
+  scrollPositionRef: RefObject<{ messageId?: string; top: number }>;
+};
+
+const ConversationContext = createContext<HomeConversationContext | null>(null);
+
+export function ConversationProvider({ children }: { children: ReactNode }) {
   const turnstile = useTurnstile();
-  const conversation = useConversation(catalog, turnstile.getToken);
+  const [runtimeCatalog, setRuntimeCatalog] = useState<PublicCatalog | null>(
+    null,
+  );
+  const [snapshot, setSnapshot] = useState<RuntimeSnapshot>(IDLE_SNAPSHOT);
+  const [queuedPending, setQueuedPending] = useState(false);
+  const actionsRef = useRef<RuntimeActions | null>(null);
+  const queuedQuestionRef = useRef<Question | null>(null);
   const scrollPositionRef = useRef<{ messageId?: string; top: number }>({
     top: 0,
   });
@@ -39,16 +56,62 @@ export function ConversationProvider({
   const [visit, setVisit] = useState(() => initialVisit(pathname));
   const current = nextVisit(visit, pathname);
   if (current !== visit) setVisit(current);
+
+  const activate = useCallback((catalog: PublicCatalog) => {
+    setRuntimeCatalog((existing) => existing ?? catalog);
+  }, []);
+
+  const onBind = useCallback((actions: RuntimeActions | null) => {
+    actionsRef.current = actions;
+    if (actions && queuedQuestionRef.current) {
+      const next = queuedQuestionRef.current;
+      queuedQuestionRef.current = null;
+      setQueuedPending(false);
+      actions.submit(next);
+    }
+  }, []);
+
+  const submit = useCallback((question: Question, catalog: PublicCatalog) => {
+    setRuntimeCatalog((existing) => existing ?? catalog);
+    if (actionsRef.current) {
+      actionsRef.current.submit(question);
+      return;
+    }
+    if (!queuedQuestionRef.current) {
+      queuedQuestionRef.current = question;
+      setQueuedPending(true);
+    }
+  }, []);
+
+  const clear = useCallback(() => {
+    queuedQuestionRef.current = null;
+    setQueuedPending(false);
+    if (actionsRef.current) actionsRef.current.clear();
+    else setSnapshot(IDLE_SNAPSHOT);
+  }, []);
+
   return (
     <ConversationContext
       value={{
-        ...conversation,
-        catalog,
+        messages: snapshot.messages,
+        pending: snapshot.pending || queuedPending,
+        status: snapshot.status,
+        submit,
+        clear,
+        activate,
         arrival: current.arrival,
         scrollPositionRef,
       }}
     >
       {children}
+      {runtimeCatalog && (
+        <ConversationRuntime
+          catalog={runtimeCatalog}
+          getToken={turnstile.getToken}
+          onSnapshot={setSnapshot}
+          onBind={onBind}
+        />
+      )}
       {turnstile.widget}
     </ConversationContext>
   );

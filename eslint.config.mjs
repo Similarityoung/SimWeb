@@ -82,6 +82,17 @@ export default defineConfig([
       ]),
     },
   },
+  {
+    files: ["src/lib/answer/contract.ts"],
+    rules: {
+      "no-restricted-imports": restrictions([
+        forbid(
+          "\\.server(\\.[jt]sx?)?$|^(node:|@ai-sdk/|ai$|zod$)|(^|/)(app|components)(/|$)",
+          "Lightweight answer contracts must remain zero-dependency and browser-safe.",
+        ),
+      ]),
+    },
+  },
   ...["projects", "writing"].map((domain) => {
     const otherDomains = [
       ...domains.filter((name) => name !== domain),

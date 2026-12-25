@@ -1,13 +1,7 @@
-import { Search, X } from "lucide-react";
-import type {
-  ChangeEventHandler,
-  CompositionEventHandler,
-  FormEventHandler,
-  MouseEvent,
-  ReactNode,
-} from "react";
-import { Input } from "@/components/ui/input";
+import { X } from "lucide-react";
+import type { MouseEvent, ReactNode } from "react";
 import { FilterActivePill } from "./filter-active-pill";
+export { DirectorySearch } from "./directory-search";
 import {
   Select,
   SelectContent,
@@ -73,71 +67,6 @@ export function DirectoryFrame({
   );
 }
 
-export function DirectorySearch({
-  kind,
-  value,
-  disabled = false,
-  onChange,
-  onSubmit,
-  onCompositionStart,
-  onCompositionEnd,
-  onClear,
-}: {
-  kind: WritingKind;
-  value: string;
-  disabled?: boolean;
-  onChange?: ChangeEventHandler<HTMLInputElement>;
-  onSubmit?: FormEventHandler<HTMLFormElement>;
-  onCompositionStart?: () => void;
-  onCompositionEnd?: CompositionEventHandler<HTMLInputElement>;
-  onClear?: () => void;
-}) {
-  const label = `Search ${kind === "notes" ? "Notes" : "Thoughts"}`;
-  const showClear = Boolean(onClear && value);
-  return (
-    <form role="search" action={`/${kind}`} onSubmit={onSubmit} lang="en">
-      <label htmlFor={`${kind}-search`} className="sr-only">
-        {label}
-      </label>
-      <div className="relative">
-        <Search
-          className="pointer-events-none absolute top-3.5 left-3.5 size-4 text-muted-foreground"
-          strokeWidth={1.5}
-          aria-hidden
-        />
-        <Input
-          id={`${kind}-search`}
-          name="q"
-          type="search"
-          value={value}
-          disabled={disabled}
-          readOnly={!onChange}
-          onChange={onChange}
-          onCompositionStart={onCompositionStart}
-          onCompositionEnd={onCompositionEnd}
-          placeholder={`Search ${kind}…`}
-          data-focus-ring="none"
-          className="field-shell h-11 rounded-lg pr-11 pl-10"
-          autoComplete="off"
-        />
-        {showClear && (
-          <button
-            type="button"
-            aria-label="Clear search"
-            onClick={() => {
-              onClear?.();
-              document.getElementById(`${kind}-search`)?.focus();
-            }}
-            className="absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent/10 hover:text-accent"
-          >
-            <X className="size-4" strokeWidth={1.5} aria-hidden />
-          </button>
-        )}
-      </div>
-    </form>
-  );
-}
-
 export function DirectoryFilters({
   kind,
   query,
@@ -192,7 +121,7 @@ export function DirectoryFilters({
                 <SelectItem value="all" textValue="All">
                   <span className="flex items-center justify-between gap-4">
                     <span>All</span>{" "}
-                    <span className="font-mono text-caption text-muted-foreground">
+                    <span className="font-mono text-caption tabular-nums text-muted-foreground">
                       {total}
                     </span>
                   </span>
@@ -214,7 +143,7 @@ export function DirectoryFilters({
                   >
                     <span className="flex items-center justify-between gap-4">
                       <span>{value}</span>{" "}
-                      <span className="font-mono text-caption text-muted-foreground">
+                      <span className="font-mono text-caption tabular-nums text-muted-foreground">
                         {count}
                       </span>
                     </span>
@@ -268,7 +197,7 @@ export function DirectoryFilters({
                       <span className="min-w-0 break-words">
                         {value ?? "All"}
                       </span>
-                      <span className="shrink-0 font-mono text-caption text-muted-foreground">
+                      <span className="shrink-0 font-mono text-caption tabular-nums text-muted-foreground">
                         {count}
                       </span>
                     </a>
@@ -361,6 +290,7 @@ export function DirectoryPagination({
     target: number;
     current?: boolean;
     disabled?: boolean;
+    gap?: boolean;
   }[] = [
     {
       key: "previous",
@@ -373,9 +303,9 @@ export function DirectoryPagination({
     if (index > 0 && number - pages[index - 1] > 1)
       controls.push({
         key: `gap-${number}`,
-        label: <span aria-hidden>…</span>,
+        label: "…",
         target: number,
-        disabled: true,
+        gap: true,
       });
     controls.push({
       key: String(number),
@@ -399,23 +329,30 @@ export function DirectoryPagination({
       )}
       lang="en"
     >
-      <p className="shrink-0 text-footnote text-muted-foreground">
+      <p className="shrink-0 text-footnote tabular-nums text-muted-foreground">
         {(current - 1) * DIRECTORY_PAGE_SIZE + 1}–
         {Math.min(current * DIRECTORY_PAGE_SIZE, page.total)} of {page.total}
       </p>
       <ul className="flex items-center justify-between gap-1 sm:justify-end">
         {controls.map((control) => {
           const className = cn(
-            "inline-flex min-h-11 min-w-8 items-center justify-center rounded-md px-2 text-footnote sm:min-h-9",
+            "inline-flex min-h-11 min-w-8 items-center justify-center rounded-md px-2 text-footnote tabular-nums sm:min-h-9",
             control.current && "bg-foreground font-medium text-background",
             !control.current && "text-muted-foreground",
-            !(disabled || control.disabled) &&
+            !(disabled || control.disabled || control.gap) &&
               !control.current &&
               "hover:bg-muted hover:text-foreground",
           );
           return (
             <li key={control.key}>
-              {disabled || control.disabled ? (
+              {control.gap ? (
+                <span
+                  aria-hidden="true"
+                  className={cn(className, "opacity-50")}
+                >
+                  {control.label}
+                </span>
+              ) : disabled || control.disabled ? (
                 <span
                   className={cn(className, "opacity-50")}
                   aria-disabled="true"
