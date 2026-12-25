@@ -49,13 +49,13 @@ src/
   lib/
     answer/                    schema、服务端上下文与模型流服务
     projects/                  项目数据与公开类型
-    writing/                   frontmatter 校验、服务端读取与公开类型
+    writing/                   frontmatter 校验、分类/标签归一、服务端读取与公开类型
     utils.ts                   跨业务纯工具
   config/
     site.ts                   站点身份、个人资料与导航
 
 scripts/
-  sync-writing.ts             校验源仓库后替换本站文章缓存
+  sync-writing.ts             尊重源仓库 `.gitignore` 并校验后替换本站文章缓存
 
 .github/workflows/
   sync-writing.yml            定时与手动内容同步、构建验证、提交
@@ -93,7 +93,7 @@ lib ──> 不依赖 app 和 components
 
 ### 内容接口：同一条内容，只维护一次
 
-文章原稿位于 `Obisidian-Open`，本站 `content` 整个目录只缓存已发布 Markdown，同步时会被整体替换。每篇候选文章须有布尔 `draft`；公开文章须有 `title`、`type`、`date`、`summary`、`slug`。`type` 只能为 Notes / Thoughts；`categories` 和 `tags` 是可选字符串数组，`aliases` 不参与本站契约。`slug` 全局唯一且就是文章 ID，使用小写英文字母、数字和连字符。`catalog.ts` 是同步脚本与服务端查询共享的解析和校验入口；目录和首页只接收公开摘要，服务端用正文生成阅读页、有界检索摘录和公开全文索引；页面 props 只传摘要，浏览器搜索时可按需获取索引中的正文数据。
+文章原稿位于 `Obisidian-Open`，本站 `content` 整个目录只缓存已发布 Markdown，同步时会被整体替换。本地运行 `sync:writing` 时会优先通过 `git check-ignore`（非 Git 目录回退解析 `.gitignore`）跳过源仓库忽略的私有文件，不改变 CI 同步语义。每篇候选文章须有布尔 `draft`；公开文章须有 `title`、`type`、`date`、`summary`、`slug`。`type` 只能为 Notes / Thoughts；`categories` 和 `tags` 经 `lib/writing/taxonomy.ts` 在入口解析并做轻量规范化：兼容 YAML `null`、单个字符串或有限数字，统一 trim、去重、受控别名与大小写归一（`tags` 统一小写），非法对象/布尔类型直接报错；`aliases` 不参与本站契约。`slug` 全局唯一且就是文章 ID，使用小写英文字母、数字和连字符。`catalog.ts` 是同步脚本、全文索引与服务端查询共享的解析和校验入口，确保展示、筛选、URL 参数与 Pagefind 过滤字段共用同一规范值；目录和首页只接收公开摘要，服务端用正文生成阅读页、有界检索摘录和公开全文索引；页面 props 只传摘要，浏览器搜索时可按需获取索引中的正文数据。
 
 `content.server.ts` 从公开文章源路径生成双链目标索引，`wiki-links.ts` 在正文 Markdown 语法树中将双链转成站内链接；目标不存在时构建失败。目录卡片和首页不接收该索引，代码块保留原文。
 
@@ -161,11 +161,11 @@ Bot 内 `behavior.ts` 定义候选及生命周期：待机有五种完整表情�
 
 两个目录由 `app/_writing/directory.tsx` 的 `WritingDirectory({ kind })` 统一装配：读取摘要，以共享规则生成静态默认页，再用 Suspense 承载 `directory.client.tsx`。后者负责 Notes 输入草稿与检索状态，以及两目录的 URL、分页和 DOM 定位；不重复筛选、排序或分页。Thoughts 查询由共享规则规范为仅含页码，因此始终同步浏览摘要，不调用搜索。两页面继续导出各自 metadata，标题下说明可省略。
 
-`lib/writing/directory.ts` 是目录规则的唯一入口：规范化查询、统计当前栏目的元数据、按条件取交集、日期排序、固定每页 10 条。readDirectoryQuery、directoryHref 与 browseDirectory 共用栏目的查询规则：Notes 支持 q/category/tag/page，Thoughts 只接受 page，输入中其余条件不影响结果也不进入阅读返回链接。无搜索词时同步处理摘要；有搜索词时由 `search.client.ts` 懒加载 Pagefind，先过滤全部命中，再用同一分页规则只读取当前页最多 10 个句柄的 data()。Pagefind 的内部 ID 不能当文章 ID；通过 meta.articleId 校验并映射现有摘要，类型或 URL 不符整页失败。data() 可能包含完整搜索文本，并非只有短摘录。Agent 的 search.server.ts 仍只负责回答中的前三篇摘录。
+`lib/writing/directory.ts` 是目录规则的唯一入口：规范化并按目录元数据解析查询（trim、大小写与别名容错）、按维度交叉统计当前结果集的动态元数据计数（频次降序、隐藏 0 命中未选项、保留已选已知项）、按条件取交集、日期排序、固定每页 10 条。readDirectoryQuery、resolveDirectoryQuery、directoryHref、directoryFacets 与 browseDirectory 共用栏目的查询规则：Notes 支持 q/category/tag/page，Thoughts 只接受 page，输入中其余条件不影响结果也不进入阅读返回链接。无搜索词时同步处理摘要；有搜索词时由 `search.client.ts` 懒加载 Pagefind 与过滤索引，按维度获取交叉计数并先过滤全部命中，再用同一分页规则只读取当前页最多 10 个句柄的 data()。Pagefind 的内部 ID 不能当文章 ID；通过 meta.articleId 校验并映射现有摘要，类型或 URL 不符整页失败。data() 可能包含完整搜索文本，并非只有短摘录。Agent 的 search.server.ts 仍只负责回答中的前三篇摘录，并将 `categories` 纳入与 `tags` 同级的检索评分。
 
 `components/writing/article-directory.tsx` 展示 DirectoryPage，Notes 用单列卡片与搜索骨架；Thoughts 分页后按年月分组，桌面与小屏均为单列归档，最左侧细竖线连接月份节点。日期使用 time 的 YYYY-MM datetime，完整英文月份位于文章上方，使用 24px / 26px 中等字重作为视觉锚点，年份以 12px 等宽小字跟在右侧。条目只呈现 16px 常规字重标题与 14px 次要颜色摘要，内容限制行宽并提供悬停与焦点反馈。月份之间留出 36px / 40px 间距，组内条目沿同一边缘排列。依据 [HTML time](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/time) 与 [Tailwind 响应式布局](https://tailwindcss.com/docs/responsive-design)。
 
-`directory-controls.tsx` 的 DirectoryFrame 复用 PageFrame / PageTitle：Notes 提供搜索与侧栏布局；Thoughts 只输出标题和列表，不渲染搜索、筛选及标题分隔线。共享分页只在超过一页时出现，Thoughts 不使用横向分隔线。筛选、搜索、已选条件与分页控件不持有业务状态。Notes 桌面两个筛选都展开，小屏复用 ui/select.tsx 的 shadcn / Radix Select，库承担交互、定位和焦点管理，本站适配主题与点击区域。依据 [shadcn Select](https://ui.shadcn.com/docs/components/radix/select) 与 [Radix Select](https://www.radix-ui.com/primitives/docs/components/select)。ArticleCard 用显式 layout 区分 Notes 目录和首页卡片，共用事实数据、链接和阅读来源。
+`directory-controls.tsx` 的 DirectoryFrame 复用 PageFrame / PageTitle：Notes 提供搜索与侧栏布局；Thoughts 只输出标题和列表，不渲染搜索、筛选及标题分隔线。Notes 列表页不再展示可见的计数/排序说明文案，仅保留 `sr-only` 读屏状态；已选条件栏采用 Linear 风格分段 `Key | Value | ×` Token（统一 Search / Category / Tag，单条件直接点自身 `×`，多条件时紧跟细竖线与无下划线 Ghost `Clear`）。共享分页只在超过一页时出现，仅保留页码控件而不显示范围计数文案，Thoughts 不使用横向分隔线。筛选（`directory-filters.tsx`）、搜索（`directory-search.tsx`）、已选条件与分页控件不持有业务查询状态。Notes 桌面两个筛选按频次排序展开，超过 10 项时默认折叠为前 8 项并保留当前已选项，再次点击已选筛选项可取消，小屏复用 ui/select.tsx 的 shadcn / Radix Select，库承担交互、定位和焦点管理，本站适配主题与点击区域。依据 [shadcn Select](https://ui.shadcn.com/docs/components/radix/select) 与 [Radix Select](https://www.radix-ui.com/primitives/docs/components/select)。ArticleCard 用显式 layout 区分 Notes 目录和首页卡片，共用事实数据、链接和阅读来源；目录卡片同时展示规范化后的分类与标签，无标签时自然展示分类而不编造标签；`article-reader.tsx` 在 Notes 正文页头展示可点击回跳 `/notes` 筛选的分类与标签链接。
 
 URL 是已提交条件的事实源，草稿不覆盖历史导航。原生 History 与 useSearchParams 同步；连续输入 replace，筛选、翻页、清空 push。输入法期间不提交半成品，筛选提交合并当前草稿，Back/Forward 取消旧定时器。一个请求代次共同约束列表、错误、页码规范化和定位，旧搜索不能更改新状态。静态 HTML 仍是默认首屏，带参数直达由客户端恢复，不能理解为按条件 SSR。sitemap 保留全部文章发现路径。
 
