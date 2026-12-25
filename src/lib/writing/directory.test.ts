@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   browseDirectory,
+  buildDirectoryFacets,
   directoryFacets,
   directoryHref,
   paginateDirectory,
   readDirectoryQuery,
+  resolveDirectoryQuery,
   type DirectoryQuery,
 } from "./directory";
 import type { ArticleSummary } from "./types";
@@ -50,11 +52,11 @@ test("Thoughts only accepts page and browses all articles in date order", () => 
   assert.equal(result.order, "date");
 });
 
-test("directory URLs round-trip metadata verbatim and omit defaults", () => {
+test("directory URLs normalize whitespace, casing, aliases, and omit defaults", () => {
   const query = {
     q: "  RPC 请求  ",
     category: "Distributed Systems",
-    tag: "上下文 / RAG",
+    tag: "上下文 / rag",
     page: 2,
   };
   const href = directoryHref("notes", query);
@@ -67,12 +69,26 @@ test("directory URLs round-trip metadata verbatim and omit defaults", () => {
   );
   assert.equal(directoryHref("thoughts", all), "/thoughts");
   assert.equal(
-    directoryHref("notes", { q: "  ", category: "", tag: "", page: 0 }),
+    directoryHref("notes", { q: "  ", category: "   ", tag: "", page: 0 }),
     "/notes",
   );
   assert.deepEqual(
-    readDirectoryQuery("notes", new URLSearchParams("category=+Agent+&tag=Go")),
-    { q: "", category: " Agent ", tag: "Go", page: 1 },
+    readDirectoryQuery(
+      "notes",
+      new URLSearchParams("category=+Agent+&tag=MCP"),
+    ),
+    { q: "", category: "Agent", tag: "mcp", page: 1 },
+  );
+  assert.deepEqual(
+    readDirectoryQuery(
+      "notes",
+      new URLSearchParams("category=Front&tag=提示词"),
+    ),
+    { q: "", category: "Frontend", tag: "prompt-engineering", page: 1 },
+  );
+  assert.deepEqual(
+    readDirectoryQuery("notes", new URLSearchParams("category=MIT6.824")),
+    { q: "", category: "Distributed Systems", page: 1 },
   );
 });
 
@@ -107,6 +123,38 @@ test("URL decoding takes first values and rejects invalid page representations",
     readDirectoryQuery("notes", new URLSearchParams({ page: "002" })).page,
     2,
   );
+});
+
+test("browsing resolves case-insensitive catalog categories and aliases before filtering", () => {
+  const articles = [
+    article("rust-note", { categories: ["Rust"], tags: ["mcp"] }),
+    article("front-note", { categories: ["Frontend"], tags: [] }),
+  ];
+  assert.deepEqual(
+    resolveDirectoryQuery("notes", { ...all, category: "rust" }, articles),
+    { q: "", category: "Rust", page: 1 },
+  );
+  const rustPage = browseDirectory(articles, "notes", {
+    ...all,
+    category: "  rust ",
+    tag: "MCP",
+  });
+  assert.equal(rustPage.total, 1);
+  assert.equal(rustPage.items[0].id, "rust-note");
+  assert.deepEqual(rustPage.query, {
+    q: "",
+    category: "Rust",
+    tag: "mcp",
+    page: 1,
+  });
+
+  const frontPage = browseDirectory(articles, "notes", {
+    ...all,
+    category: "Front",
+  });
+  assert.equal(frontPage.total, 1);
+  assert.equal(frontPage.items[0].id, "front-note");
+  assert.equal(frontPage.query.category, "Frontend");
 });
 
 test("browsing intersects kind, category and tag before ordering and pagination", () => {
@@ -144,10 +192,11 @@ test("browsing intersects kind, category and tag before ordering and pagination"
   );
 });
 
-test("facets count each article once per value and never invent missing metadata", () => {
+test("facets count each article once, sort by frequency, and cross-filter dynamically", () => {
   const articles = [
     article("one", { categories: ["Go", "Agent", "Go"], tags: ["rag", "rag"] }),
     article("two", { categories: ["Agent"], tags: ["memory", "rag"] }),
+    article("three", { categories: ["Frontend"], tags: [] }),
     article("unclassified"),
     article("thought", {
       kind: "thoughts",
@@ -155,22 +204,100 @@ test("facets count each article once per value and never invent missing metadata
       tags: ["thoughts-only"],
     }),
   ];
+
+  // Default: sorted by count desc, then value asc
   assert.deepEqual(directoryFacets(articles, "notes"), {
+    categoryTotal: 4,
+    tagTotal: 4,
     categories: [
       { value: "Agent", count: 2 },
+      { value: "Frontend", count: 1 },
       { value: "Go", count: 1 },
     ],
     tags: [
-      { value: "memory", count: 1 },
       { value: "rag", count: 2 },
+      { value: "memory", count: 1 },
     ],
   });
-  assert.equal(browseDirectory(articles, "notes", all).total, 3);
+
+  // Selecting category narrows tags and updates tagTotal, while keeping category options open
+  assert.deepEqual(
+    directoryFacets(articles, "notes", { ...all, category: "Go" }),
+    {
+      categoryTotal: 4,
+      tagTotal: 1,
+      categories: [
+        { value: "Agent", count: 2 },
+        { value: "Frontend", count: 1 },
+        { value: "Go", count: 1 },
+      ],
+      tags: [{ value: "rag", count: 1 }],
+    },
+  );
+
+  // Selecting untagged category hides 0-hit tags
+  assert.deepEqual(
+    directoryFacets(articles, "notes", { ...all, category: "Frontend" }),
+    {
+      categoryTotal: 4,
+      tagTotal: 1,
+      categories: [
+        { value: "Agent", count: 2 },
+        { value: "Frontend", count: 1 },
+        { value: "Go", count: 1 },
+      ],
+      tags: [],
+    },
+  );
+
+  // Disjoint active known combination retains both active items with count 0
+  assert.deepEqual(
+    directoryFacets(articles, "notes", {
+      ...all,
+      category: "Frontend",
+      tag: "memory",
+    }),
+    {
+      categoryTotal: 1,
+      tagTotal: 1,
+      categories: [
+        { value: "Agent", count: 1 },
+        { value: "Frontend", count: 0 },
+      ],
+      tags: [{ value: "memory", count: 0 }],
+    },
+  );
+
+  // Shared facet builder used by Pagefind keeps active known filters and drops unknown ones
+  assert.deepEqual(
+    buildDirectoryFacets(
+      articles,
+      "notes",
+      { q: "query", category: "Frontend", tag: "unknown-tag", page: 1 },
+      {
+        categoryTotal: 2,
+        tagTotal: 1,
+        categoryCounts: { Agent: 2, Frontend: 0, Go: 0 },
+        tagCounts: { rag: 1, memory: 0 },
+      },
+    ),
+    {
+      categoryTotal: 2,
+      tagTotal: 1,
+      categories: [
+        { value: "Agent", count: 2 },
+        { value: "Frontend", count: 0 },
+      ],
+      tags: [{ value: "rag", count: 1 }],
+    },
+  );
+
+  assert.equal(browseDirectory(articles, "notes", all).total, 4);
 });
 
 test("unknown metadata remains selected and produces an empty page", () => {
   const articles = [article("one", { categories: ["Agent"], tags: ["rag"] })];
-  for (const filter of [{ category: "agent" }, { tag: "unknown" }]) {
+  for (const filter of [{ category: "not-a-category" }, { tag: "unknown" }]) {
     const query = { ...all, ...filter, page: 12 };
     const result = browseDirectory(articles, "notes", query);
     assert.deepEqual(result, {
@@ -208,14 +335,14 @@ test("search handles use the same pagination without changing relevance order", 
   const query = { q: "  RPC  ", tag: "Go", page: 2 };
   const page = paginateDirectory(handles, query);
   assert.deepEqual(page, {
-    query: { ...query, q: "RPC" },
+    query: { q: "RPC", tag: "go", page: 2 },
     items: [handles[10]],
     total: 11,
     pageCount: 2,
   });
   assert.equal(paginateDirectory(handles.slice(0, 10), all).pageCount, 1);
   assert.deepEqual(paginateDirectory([], { ...query, page: 12 }), {
-    query: { ...query, q: "RPC", page: 1 },
+    query: { q: "RPC", tag: "go", page: 1 },
     items: [],
     total: 0,
     pageCount: 0,

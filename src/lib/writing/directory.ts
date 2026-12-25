@@ -1,3 +1,4 @@
+import { normalizeCategory, normalizeTag } from "./taxonomy";
 import type { ArticleSummary, WritingKind } from "./types";
 
 export type DirectoryQuery = {
@@ -5,6 +6,18 @@ export type DirectoryQuery = {
   category?: string;
   tag?: string;
   page: number;
+};
+
+export type DirectoryFacet = {
+  value: string;
+  count: number;
+};
+
+export type DirectoryFacets = {
+  categoryTotal: number;
+  tagTotal: number;
+  categories: DirectoryFacet[];
+  tags: DirectoryFacet[];
 };
 
 export type DirectoryPage = {
@@ -18,10 +31,12 @@ export type DirectoryPage = {
 export const DIRECTORY_PAGE_SIZE = 10;
 
 function normalizedQuery(query: DirectoryQuery): DirectoryQuery {
+  const category = query.category ? normalizeCategory(query.category) : "";
+  const tag = query.tag ? normalizeTag(query.tag) : "";
   return {
     q: query.q.trim(),
-    ...(query.category ? { category: query.category } : {}),
-    ...(query.tag ? { tag: query.tag } : {}),
+    ...(category ? { category } : {}),
+    ...(tag ? { tag } : {}),
     page: Number.isSafeInteger(query.page) && query.page > 0 ? query.page : 1,
   };
 }
@@ -32,6 +47,51 @@ function queryForKind(
 ): DirectoryQuery {
   const normalized = normalizedQuery(query);
   return kind === "thoughts" ? { q: "", page: normalized.page } : normalized;
+}
+
+function catalogValueIndex(
+  articles: readonly ArticleSummary[],
+  kind: WritingKind,
+  field: "categories" | "tags",
+): Map<string, string> {
+  const byLower = new Map<string, string>();
+  for (const article of articles) {
+    if (article.kind !== kind) continue;
+    for (const value of article[field]) {
+      const lower = value.toLowerCase();
+      if (!byLower.has(lower)) byLower.set(lower, value);
+    }
+  }
+  return byLower;
+}
+
+/**
+ * Normalizes a directory query and resolves case-insensitive matches against
+ * existing catalog metadata so even categories outside the static alias table
+ * resolve cleanly to their canonical spelling.
+ */
+export function resolveDirectoryQuery(
+  kind: WritingKind,
+  query: DirectoryQuery,
+  articles: readonly ArticleSummary[],
+): DirectoryQuery {
+  const normalized = queryForKind(kind, query);
+  if (kind === "thoughts") return normalized;
+  let { category, tag } = normalized;
+  if (category) {
+    const knownCategories = catalogValueIndex(articles, kind, "categories");
+    category = knownCategories.get(category.toLowerCase()) ?? category;
+  }
+  if (tag) {
+    const knownTags = catalogValueIndex(articles, kind, "tags");
+    tag = knownTags.get(tag.toLowerCase()) ?? tag;
+  }
+  return {
+    q: normalized.q,
+    ...(category ? { category } : {}),
+    ...(tag ? { tag } : {}),
+    page: normalized.page,
+  };
 }
 
 export function readDirectoryQuery(
@@ -88,7 +148,7 @@ export function browseDirectory(
   kind: WritingKind,
   query: DirectoryQuery,
 ): DirectoryPage {
-  const normalized = queryForKind(kind, query);
+  const normalized = resolveDirectoryQuery(kind, query, articles);
   if (normalized.q)
     throw new Error("Keyword searches require the directory search module");
 
@@ -106,25 +166,99 @@ export function browseDirectory(
   return { ...paginateDirectory(matches, normalized), order: "date" };
 }
 
+function sortFacets(entries: DirectoryFacet[]): DirectoryFacet[] {
+  return entries.sort(
+    (a, b) => b.count - a.count || a.value.localeCompare(b.value, "en"),
+  );
+}
+
+function finalizeFacetGroup(
+  counts: ReadonlyMap<string, number>,
+  knownValues: ReadonlySet<string>,
+  activeValue?: string,
+): DirectoryFacet[] {
+  const result: DirectoryFacet[] = [];
+  for (const [value, count] of counts) {
+    if (count > 0) result.push({ value, count });
+  }
+  if (
+    activeValue &&
+    knownValues.has(activeValue) &&
+    !result.some((item) => item.value === activeValue)
+  ) {
+    result.push({ value: activeValue, count: 0 });
+  }
+  return sortFacets(result);
+}
+
+export function buildDirectoryFacets(
+  articles: readonly ArticleSummary[],
+  kind: WritingKind,
+  query: DirectoryQuery,
+  counts: {
+    categoryTotal: number;
+    tagTotal: number;
+    categoryCounts:
+      ReadonlyMap<string, number> | Readonly<Record<string, number>>;
+    tagCounts: ReadonlyMap<string, number> | Readonly<Record<string, number>>;
+  },
+): DirectoryFacets {
+  const resolved = resolveDirectoryQuery(kind, query, articles);
+  const knownCategories = new Set(
+    catalogValueIndex(articles, kind, "categories").values(),
+  );
+  const knownTags = new Set(catalogValueIndex(articles, kind, "tags").values());
+  const toMap = (
+    input: ReadonlyMap<string, number> | Readonly<Record<string, number>>,
+  ) =>
+    input instanceof Map
+      ? input
+      : new Map<string, number>(Object.entries(input));
+
+  return {
+    categoryTotal: counts.categoryTotal,
+    tagTotal: counts.tagTotal,
+    categories: finalizeFacetGroup(
+      toMap(counts.categoryCounts),
+      knownCategories,
+      resolved.category,
+    ),
+    tags: finalizeFacetGroup(toMap(counts.tagCounts), knownTags, resolved.tag),
+  };
+}
+
 export function directoryFacets(
   articles: readonly ArticleSummary[],
   kind: WritingKind,
-): {
-  categories: { value: string; count: number }[];
-  tags: { value: string; count: number }[];
-} {
-  const categories = new Map<string, number>();
-  const tags = new Map<string, number>();
-  for (const article of articles) {
-    if (article.kind !== kind) continue;
+  query: DirectoryQuery = { q: "", page: 1 },
+): DirectoryFacets {
+  const resolved = resolveDirectoryQuery(kind, query, articles);
+  const scoped = articles.filter((article) => article.kind === kind);
+  const categoryPool = resolved.tag
+    ? scoped.filter((article) => article.tags.includes(resolved.tag!))
+    : scoped;
+  const tagPool = resolved.category
+    ? scoped.filter((article) =>
+        article.categories.includes(resolved.category!),
+      )
+    : scoped;
+
+  const categoryCounts = new Map<string, number>();
+  for (const article of categoryPool) {
     for (const category of new Set(article.categories))
-      categories.set(category, (categories.get(category) ?? 0) + 1);
-    for (const tag of new Set(article.tags))
-      tags.set(tag, (tags.get(tag) ?? 0) + 1);
+      categoryCounts.set(category, (categoryCounts.get(category) ?? 0) + 1);
   }
-  const sorted = (counts: Map<string, number>) =>
-    [...counts]
-      .map(([value, count]) => ({ value, count }))
-      .sort((a, b) => a.value.localeCompare(b.value, "en"));
-  return { categories: sorted(categories), tags: sorted(tags) };
+
+  const tagCounts = new Map<string, number>();
+  for (const article of tagPool) {
+    for (const tag of new Set(article.tags))
+      tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
+  }
+
+  return buildDirectoryFacets(articles, kind, resolved, {
+    categoryTotal: categoryPool.length,
+    tagTotal: tagPool.length,
+    categoryCounts,
+    tagCounts,
+  });
 }

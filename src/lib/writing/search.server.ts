@@ -69,8 +69,9 @@ export function rankArticles(
   if (!terms.length) return [];
   return published
     .map((article) => {
-      const { title, summary, tags, body } = article.article;
-      const lower = [title, summary, tags.join(" "), body].map((part) =>
+      const { title, summary, categories, tags, body } = article.article;
+      const taxonomy = [...categories, ...tags].join(" ");
+      const lower = [title, summary, taxonomy, body].map((part) =>
         part.toLowerCase(),
       );
       const score = terms.reduce(

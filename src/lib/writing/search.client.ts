@@ -1,5 +1,8 @@
 import {
+  buildDirectoryFacets,
   paginateDirectory,
+  resolveDirectoryQuery,
+  type DirectoryFacets,
   type DirectoryPage,
   type DirectoryQuery,
 } from "./directory";
@@ -9,11 +12,22 @@ type SearchHandle = {
   data(): Promise<{ url: string; meta: Record<string, string> }>;
 };
 
+type PagefindSearchResponse = {
+  results: readonly SearchHandle[];
+  filters?: Record<string, Record<string, number>>;
+};
+
 type PagefindSearch = {
+  filters(): Promise<Record<string, Record<string, number>>>;
   search(
     query: string,
     options: { filters: Record<string, string> },
-  ): Promise<{ results: readonly SearchHandle[] }>;
+  ): Promise<PagefindSearchResponse>;
+};
+
+export type DirectorySearchResult = {
+  page: DirectoryPage;
+  facets: DirectoryFacets;
 };
 
 let loading: Promise<PagefindSearch> | undefined;
@@ -21,10 +35,15 @@ let loading: Promise<PagefindSearch> | undefined;
 function loadPagefind(): Promise<PagefindSearch> {
   if (!loading) {
     const modulePath = "/pagefind/pagefind.js";
-    loading = import(/* webpackIgnore: true */ modulePath).catch((error) => {
-      loading = undefined;
-      throw error;
-    });
+    loading = import(/* webpackIgnore: true */ modulePath)
+      .then(async (pagefind: PagefindSearch) => {
+        await pagefind.filters();
+        return pagefind;
+      })
+      .catch((error) => {
+        loading = undefined;
+        throw error;
+      });
   }
   return loading;
 }
@@ -33,13 +52,34 @@ export async function searchDirectory(
   articles: readonly ArticleSummary[],
   kind: WritingKind,
   query: DirectoryQuery,
-): Promise<DirectoryPage> {
+): Promise<DirectorySearchResult> {
+  const resolved = resolveDirectoryQuery(kind, query, articles);
   const pagefind = await loadPagefind();
-  const filters: Record<string, string> = { kind };
-  if (query.category) filters.category = query.category;
-  if (query.tag) filters.tag = query.tag;
-  const search = await pagefind.search(query.q, { filters });
-  const page = paginateDirectory(search.results, query);
+  const mainFilters: Record<string, string> = { kind };
+  if (resolved.category) mainFilters.category = resolved.category;
+  if (resolved.tag) mainFilters.tag = resolved.tag;
+
+  const mainPromise = pagefind.search(resolved.q, { filters: mainFilters });
+  const categoryPromise = resolved.category
+    ? pagefind.search(resolved.q, {
+        filters: { kind, ...(resolved.tag ? { tag: resolved.tag } : {}) },
+      })
+    : mainPromise;
+  const tagPromise = resolved.tag
+    ? pagefind.search(resolved.q, {
+        filters: {
+          kind,
+          ...(resolved.category ? { category: resolved.category } : {}),
+        },
+      })
+    : mainPromise;
+
+  const [mainSearch, categorySearch, tagSearch] = await Promise.all([
+    mainPromise,
+    categoryPromise,
+    tagPromise,
+  ]);
+  const page = paginateDirectory(mainSearch.results, resolved);
   const catalog = new Map(articles.map((article) => [article.id, article]));
   const items = await Promise.all(
     page.items.map(async (handle) => {
@@ -53,5 +93,11 @@ export async function searchDirectory(
       return article;
     }),
   );
-  return { ...page, items, order: "relevance" };
+  const facets = buildDirectoryFacets(articles, kind, resolved, {
+    categoryTotal: categorySearch.results.length,
+    tagTotal: tagSearch.results.length,
+    categoryCounts: categorySearch.filters?.category ?? {},
+    tagCounts: tagSearch.filters?.tag ?? {},
+  });
+  return { page: { ...page, items, order: "relevance" }, facets };
 }
