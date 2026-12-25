@@ -25,16 +25,12 @@ export function WritingDirectory({ kind }: { kind: WritingKind }) {
             <DirectoryFilters
               kind={kind}
               query={initial.query}
-              facets={directoryFacets(articles, kind)}
-              total={articles.length}
+              facets={directoryFacets(articles, kind, initial.query)}
             />
           }
         >
           {kind === "notes" && (
-            <p
-              className="mb-4 min-h-5 text-footnote text-muted-foreground"
-              role="status"
-            >
+            <p className="sr-only" role="status">
               Loading filters…
             </p>
           )}

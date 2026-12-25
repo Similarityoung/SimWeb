@@ -13,7 +13,7 @@ test("directory reading round-trips filters, query and page to the article ancho
   const query: DirectoryQuery = {
     q: " RPC 请求 ",
     category: "Distributed Systems",
-    tag: "Go & 内存",
+    tag: "go & 内存",
     page: 2,
   };
   const href = articleHref(article, { type: "directory", query });

@@ -1,16 +1,21 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import matter from "gray-matter";
+import { parseTaxonomyList } from "./taxonomy";
 import type { Article, WritingKind } from "./types";
 
 export type PublishedArticle = { file: string; article: Article };
 
-function markdownFiles(directory: string, relative = ""): string[] {
+export type ReadPublishedArticlesOptions = {
+  ignore?: (relativeFile: string) => boolean;
+};
+
+export function listMarkdownFiles(directory: string, relative = ""): string[] {
   return readdirSync(path.join(directory, relative), { withFileTypes: true })
     .flatMap((entry) => {
       if (entry.name.startsWith(".") || entry.name.startsWith("_")) return [];
       const file = path.join(relative, entry.name);
-      if (entry.isDirectory()) return markdownFiles(directory, file);
+      if (entry.isDirectory()) return listMarkdownFiles(directory, file);
       if (!entry.isFile() || !entry.name.endsWith(".md")) return [];
       if (entry.name === "AGENTS.md") return [];
       return relative === "" && entry.name === "README.md" ? [] : [file];
@@ -24,19 +29,15 @@ function nonemptyString(value: unknown, field: string, file: string): string {
   return value.trim();
 }
 
-function stringList(value: unknown, field: string, file: string): string[] {
-  if (value === undefined) return [];
-  if (
-    !Array.isArray(value) ||
-    !value.every((item) => typeof item === "string" && item.trim())
-  )
-    throw new Error(`${file}: ${field} must be a list of strings`);
-  return value;
-}
-
-export function readPublishedArticles(directory: string): PublishedArticle[] {
+export function readPublishedArticles(
+  directory: string,
+  options?: ReadPublishedArticlesOptions,
+): PublishedArticle[] {
   const slugs = new Set<string>();
-  const published = markdownFiles(directory).flatMap((file) => {
+  const files = listMarkdownFiles(directory).filter(
+    (file) => !options?.ignore?.(file),
+  );
+  const published = files.flatMap((file) => {
     const { data, content } = matter(
       readFileSync(path.join(directory, file), "utf8"),
     );
@@ -62,8 +63,8 @@ export function readPublishedArticles(directory: string): PublishedArticle[] {
       data.date instanceof Date ? data.date : new Date(String(data.date));
     if (!data.date || Number.isNaN(date.getTime()))
       throw new Error(`${file}: date must be a valid date`);
-    const tags = stringList(data.tags, "tags", file);
-    const categories = stringList(data.categories, "categories", file);
+    const tags = parseTaxonomyList(data.tags, "tags", file);
+    const categories = parseTaxonomyList(data.categories, "categories", file);
 
     return [
       {

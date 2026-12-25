@@ -3,7 +3,12 @@ import test from "node:test";
 import { rankArticles } from "./search.server";
 import type { PublishedArticle } from "./catalog";
 
-const item = (id: string, title: string, body: string): PublishedArticle => ({
+const item = (
+  id: string,
+  title: string,
+  body: string,
+  extra: { categories?: string[]; tags?: string[]; date?: string } = {},
+): PublishedArticle => ({
   file: `${id}.md`,
   article: {
     id,
@@ -11,9 +16,9 @@ const item = (id: string, title: string, body: string): PublishedArticle => ({
     kind: "notes",
     title,
     summary: "A published note",
-    categories: [],
-    tags: [],
-    date: "2026-01-01T00:00:00.000Z",
+    categories: extra.categories ?? [],
+    tags: extra.tags ?? [],
+    date: extra.date ?? "2026-01-01T00:00:00.000Z",
     href: `/notes/${id}`,
     body,
   },
@@ -50,4 +55,35 @@ test("a specific question includes the relevant passage and drops incidental car
     ["redis"],
   );
   assert.match(matches[0].excerpt, /RDB stores snapshots\. AOF replays writes/);
+});
+
+test("categories participate in scoring alongside tags without double-counting duplicates", () => {
+  const matches = rankArticles("Frontend", [
+    item("body-mention", "Other", "Mentions frontend briefly once.", {
+      date: "2026-02-01T00:00:00.000Z",
+    }),
+    item("css", "CSS Basics", "Box model and layout.", {
+      categories: ["Frontend"],
+      date: "2026-01-01T00:00:00.000Z",
+    }),
+  ]);
+  assert.equal(matches[0].article.article.id, "css");
+
+  // Tags keep working identically, and repeating a category as a tag does not inflate score over a newer note
+  const tagMatches = rankArticles("gRPC", [
+    item("older-dup", "Streaming", "Details", {
+      categories: ["gRPC"],
+      tags: ["grpc"],
+      date: "2026-01-01T00:00:00.000Z",
+    }),
+    item("newer-tag", "Proxy Design", "Details", {
+      categories: ["Dubbo"],
+      tags: ["grpc"],
+      date: "2026-02-01T00:00:00.000Z",
+    }),
+  ]);
+  assert.deepEqual(
+    tagMatches.map(({ article }) => article.article.id),
+    ["newer-tag", "older-dup"],
+  );
 });

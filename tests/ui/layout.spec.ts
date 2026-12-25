@@ -1,6 +1,13 @@
 import { expect, test } from "@playwright/test";
 
-for (const path of ["/", "/notes", "/projects", "/about"]) {
+for (const path of [
+  "/",
+  "/notes",
+  "/notes?page=2",
+  "/notes/dubbo-admin-application-instance-model",
+  "/projects",
+  "/about",
+]) {
   test(`${path} has no page-level horizontal scroll at 320px`, async ({
     page,
   }) => {
