@@ -25,7 +25,13 @@ type SearchModule = {
   destroy(): Promise<void>;
 };
 
-function article(slug: string, kind = "notes", body = "quasarbodyneedle") {
+function article(
+  slug: string,
+  kind = "notes",
+  body = "quasarbodyneedle",
+  categories = "[Front]",
+  tags = "[MCP]",
+) {
   return `---
 title: ${slug}
 type: ${kind}
@@ -33,8 +39,8 @@ date: 2026-09-29
 draft: false
 slug: ${slug}
 summary: Published summary
-categories: [backendmarker]
-tags: [memorymarker]
+categories: ${categories}
+tags: ${tags}
 ---
 ${body}`;
 }
@@ -96,8 +102,8 @@ test("the real index searches published bodies and metadata, filters, and replac
     const filtered = await search.search("quasarbodyneedle", {
       filters: {
         kind: "notes",
-        category: "backendmarker",
-        tag: "memorymarker",
+        category: "Frontend",
+        tag: "mcp",
       },
     });
     assert.equal(filtered.results.length, 1);
@@ -105,8 +111,8 @@ test("the real index searches published bodies and metadata, filters, and replac
     assert.equal(data.meta.articleId, "published-note");
     assert.equal(data.url, "/notes/published-note");
     assert.match(data.content, /quasarbodyneedle/);
-    assert.equal((await search.search("memorymarker")).results.length, 2);
-    assert.equal((await search.search("backendmarker")).results.length, 2);
+    assert.equal((await search.search("mcp")).results.length, 2);
+    assert.equal((await search.search("Frontend")).results.length, 2);
     assert.equal((await search.search("draftonlyneedle")).results.length, 0);
   } finally {
     await search?.destroy();

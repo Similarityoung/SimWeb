@@ -74,6 +74,77 @@ test("invalid publication metadata and duplicate slugs fail before publication",
   }
 });
 
+test("frontmatter taxonomy handles YAML null, scalars, aliases, deduplication, and invalid shapes", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "simweb-writing-"));
+  try {
+    writeFileSync(
+      path.join(directory, "null-and-scalar.md"),
+      `---
+title: Null and scalar
+type: notes
+date: 2025-01-01
+draft: false
+slug: null-and-scalar
+summary: Handles null tags and scalar category
+categories: Front
+tags:
+---
+Body`,
+    );
+    writeFileSync(
+      path.join(directory, "aliases.md"),
+      `---
+title: Aliased
+type: notes
+date: 2025-01-02
+draft: false
+slug: aliased-note
+summary: Aliases and dedupe
+categories:
+  - " MIT6.824 "
+  - Distributed Systems
+tags:
+  - MCP
+  - " mcp "
+  - 提示词
+  - 2026
+---
+Body`,
+    );
+    const result = readPublishedArticles(directory);
+    const bySlug = new Map(
+      result.map(({ article: item }) => [item.slug, item]),
+    );
+    assert.deepEqual(bySlug.get("null-and-scalar")?.categories, ["Frontend"]);
+    assert.deepEqual(bySlug.get("null-and-scalar")?.tags, []);
+    assert.deepEqual(bySlug.get("aliased-note")?.categories, [
+      "Distributed Systems",
+    ]);
+    assert.deepEqual(bySlug.get("aliased-note")?.tags, [
+      "mcp",
+      "prompt-engineering",
+      "2026",
+    ]);
+
+    writeFileSync(
+      path.join(directory, "invalid-tags.md"),
+      `---
+title: Bad tags
+type: notes
+date: 2025-01-03
+draft: false
+slug: bad-tags
+summary: Invalid boolean tag
+tags: true
+---
+Body`,
+    );
+    assert.throws(() => readPublishedArticles(directory), /tags must be/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("server queries expose summaries and original bodies at the matching route", () => {
   const summaries = getArticleSummaries();
   assert.ok(summaries.length > 0);
