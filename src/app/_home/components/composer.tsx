@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { commandOptions, parseCommand, type Skill } from "../commands";
 
+type Composition = { mode: "text" } | { mode: "pill"; text: string };
+
 export function Composer({
   submitDisabled,
   value,
@@ -25,16 +27,18 @@ export function Composer({
   const caret = useRef<number | null>(null);
   const dismissedAt = useRef<number | null>(null);
   const composing = useRef(false);
+  const compositionMode = useRef<Composition["mode"] | null>(null);
   const compositionEndedAt = useRef<number | null>(null);
-  const [composingText, setComposingText] = useState<string | null>(null);
+  const [composition, setComposition] = useState<Composition | null>(null);
   const [selection, setSelection] = useState<[number, number]>();
   const [index, setIndex] = useState(0);
   const text = normalizeQuestion(value);
   const parsed = parseCommand(value);
-  const activeSkill =
+  const matchedSkill =
     parsed?.command && !parsed.args && !/\s$/.test(value)
       ? parsed.command
       : undefined;
+  const activeSkill = composition?.mode === "text" ? undefined : matchedSkill;
   const options =
     !activeSkill && selection ? commandOptions(value, ...selection) : [];
   const selected = options[index];
@@ -49,7 +53,7 @@ export function Composer({
   function complete(option: (typeof options)[number]) {
     if (composing.current) return;
     setSelection(undefined);
-    setComposingText(null);
+    setComposition(null);
     const next = parseCommand(option.value);
     const becomesPill =
       Boolean(next?.command && !next.args) && !/\s$/.test(option.value);
@@ -61,8 +65,33 @@ export function Composer({
     const unwrapped = `/${skill.name}${suffix}`.slice(0, MAX_QUESTION_LENGTH);
     caret.current = unwrapped.length;
     setSelection(undefined);
-    setComposingText(null);
+    setComposition(null);
     onChange(unwrapped);
+  }
+
+  function finishComposition(field: HTMLInputElement, endedAt?: number) {
+    const wasComposing = composing.current;
+    const mode = compositionMode.current;
+    composing.current = false;
+    compositionMode.current = null;
+    if (endedAt !== undefined) compositionEndedAt.current = endedAt;
+    setComposition(null);
+    if (!wasComposing && !mode) return;
+    const current = field.value;
+    if (mode === "pill" && matchedSkill) {
+      if (current) unwrapSkill(matchedSkill, current);
+      return;
+    }
+    if (current !== value) onChange(current);
+    const next = parseCommand(current);
+    const becomesPill =
+      Boolean(next?.command && !next.args) && !/\s$/.test(current);
+    if (becomesPill) {
+      caret.current = 0;
+      setSelection(undefined);
+    } else if (document.activeElement === field) {
+      suggest(field);
+    }
   }
 
   useLayoutEffect(() => {
@@ -70,7 +99,7 @@ export function Composer({
     input.current?.focus();
     input.current?.setSelectionRange(caret.current, caret.current);
     caret.current = null;
-  }, [value]);
+  }, [value, activeSkill]);
 
   function recentlyComposed(time: number) {
     return (
@@ -93,7 +122,7 @@ export function Composer({
     if (activeSkill && key === "Backspace") {
       event.preventDefault();
       caret.current = 0;
-      setComposingText(null);
+      setComposition(null);
       onChange("");
       return;
     }
@@ -119,7 +148,7 @@ export function Composer({
   function submit() {
     if (!text || submitDisabled || composing.current) return;
     setSelection(undefined);
-    setComposingText(null);
+    setComposition(null);
     if (!parsed) onSubmit(text);
     else if (parsed.command && !parsed.args) onSkill(parsed.command);
   }
@@ -167,26 +196,46 @@ export function Composer({
               ? "active-skill-hint"
               : undefined
         }
-        value={activeSkill ? (composingText ?? "") : value}
+        value={
+          activeSkill
+            ? composition?.mode === "pill"
+              ? composition.text
+              : ""
+            : value
+        }
+        onInput={(event) => {
+          const native = event.nativeEvent;
+          if (!("isComposing" in native)) return;
+          if (!native.isComposing && composing.current) {
+            finishComposition(event.currentTarget);
+          }
+        }}
         onChange={(event) => {
           const native = event.nativeEvent;
-          const hasComposingFlag = "isComposing" in native;
-          const isComposing = hasComposingFlag
-            ? Boolean(native.isComposing)
-            : composing.current;
+          const isComposing =
+            "isComposing" in native
+              ? Boolean(native.isComposing)
+              : composing.current;
           if (isComposing) {
-            composing.current = true;
+            if (!composing.current) {
+              const mode = activeSkill ? "pill" : "text";
+              composing.current = true;
+              compositionMode.current = mode;
+            }
             setSelection(undefined);
-            if (activeSkill) {
-              setComposingText(event.target.value);
+            if (compositionMode.current === "pill") {
+              setComposition({ mode: "pill", text: event.target.value });
               return;
             }
+            setComposition((prev) =>
+              prev?.mode === "text" ? prev : { mode: "text" },
+            );
             onChange(event.target.value);
             return;
           }
-          if (hasComposingFlag && composing.current) {
-            composing.current = false;
-            setComposingText(null);
+          if (composing.current) {
+            finishComposition(event.currentTarget);
+            return;
           }
           if (activeSkill) {
             unwrapSkill(activeSkill, event.target.value);
@@ -205,11 +254,7 @@ export function Composer({
         }}
         onBlur={(event) => {
           setSelection(undefined);
-          if (!composing.current) return;
-          composing.current = false;
-          const committed = event.currentTarget.value;
-          setComposingText(null);
-          if (activeSkill && committed) unwrapSkill(activeSkill, committed);
+          if (composing.current) finishComposition(event.currentTarget);
         }}
         maxLength={
           activeSkill
@@ -224,22 +269,17 @@ export function Composer({
           !activeSkill && "pl-0.5 sm:pl-1",
         )}
         onCompositionStart={() => {
+          const mode = activeSkill ? "pill" : "text";
           composing.current = true;
+          compositionMode.current = mode;
           compositionEndedAt.current = null;
           setSelection(undefined);
-          if (activeSkill) setComposingText("");
+          setComposition(
+            mode === "pill" ? { mode: "pill", text: "" } : { mode: "text" },
+          );
         }}
         onCompositionEnd={(event) => {
-          const wasComposing = composing.current;
-          composing.current = false;
-          compositionEndedAt.current = event.timeStamp;
-          const committed = event.currentTarget.value;
-          setComposingText(null);
-          if (activeSkill) {
-            if (wasComposing && committed) unwrapSkill(activeSkill, committed);
-            return;
-          }
-          suggest(event.currentTarget);
+          finishComposition(event.currentTarget, event.timeStamp);
         }}
         onKeyDown={keyDown}
       />

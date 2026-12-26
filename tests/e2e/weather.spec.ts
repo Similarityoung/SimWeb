@@ -245,6 +245,97 @@ test("real IME composition after Tab pill completion unwraps cleanly and never l
   expect(await page.evaluate(() => window.__answers.requests.length)).toBe(2);
 });
 
+test("direct IME composition of /weather defers pill activation until commit and executes on Enter", async ({
+  page,
+}) => {
+  let calls = 0;
+  await page.route("**/api/weather", (route) => {
+    calls++;
+    return route.fulfill({ json: weather });
+  });
+  await page.goto("/");
+  const input = page.getByRole("combobox", { name: "Ask a question" });
+  await input.click();
+  await page.keyboard.type("/");
+  await expect(input).toHaveValue("/");
+
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.imeSetComposition", {
+    text: "w",
+    selectionStart: 1,
+    selectionEnd: 1,
+  });
+  await expect(page.getByTestId("active-skill-pill")).toHaveCount(0);
+  await expect(input).toHaveValue("/w");
+
+  await cdp.send("Input.imeSetComposition", {
+    text: "weather",
+    selectionStart: 7,
+    selectionEnd: 7,
+  });
+  await expect(page.getByTestId("active-skill-pill")).toHaveCount(0);
+  await expect(input).toHaveValue("/weather");
+
+  await cdp.send("Input.insertText", { text: "weather" });
+  await cdp.detach();
+
+  await expect(page.getByTestId("active-skill-pill")).toHaveText("weather");
+  await expect(input).toHaveValue("");
+
+  await page.waitForTimeout(700);
+  await input.press("Enter");
+  await expect(
+    page.getByRole("article", { name: "Current weather near Lisbon" }),
+  ).toBeVisible();
+  expect(calls).toBe(1);
+});
+
+test("cancelling direct IME composition of /weather restores Backspace and Enter without blur", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const input = page.getByRole("combobox", { name: "Ask a question" });
+  await input.click();
+  await page.keyboard.type("/");
+
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.imeSetComposition", {
+    text: "w",
+    selectionStart: 1,
+    selectionEnd: 1,
+  });
+  await cdp.send("Input.imeSetComposition", {
+    text: "weather",
+    selectionStart: 7,
+    selectionEnd: 7,
+  });
+  await expect(page.getByTestId("active-skill-pill")).toHaveCount(0);
+  await expect(input).toHaveValue("/weather");
+
+  await cdp.send("Input.imeSetComposition", {
+    text: "",
+    selectionStart: 0,
+    selectionEnd: 0,
+  });
+  await cdp.detach();
+
+  await expect(page.getByTestId("active-skill-pill")).toHaveCount(0);
+  await expect(input).toHaveValue("/");
+  await expect(input).toBeFocused();
+
+  await page.waitForTimeout(700);
+  await input.press("Backspace");
+  await expect(input).toHaveValue("");
+
+  await input.fill("What have you built?");
+  await input.press("Enter");
+  await expect(page.getByTestId("answer")).toHaveAttribute(
+    "data-state",
+    "complete",
+  );
+  expect(await page.evaluate(() => window.__answers.requests.length)).toBe(1);
+});
+
 test("weather stays out of short history and last shown references", async ({
   page,
 }) => {
