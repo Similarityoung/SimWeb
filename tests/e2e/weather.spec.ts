@@ -1,0 +1,222 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "./answer-fixture";
+
+const weather = { place: "Lisbon", temperatureC: 16.5, condition: "Clear sky" };
+const result = "Near Lisbon · 16.5 °C · Clear sky";
+
+test("slash menu completes before submitting and never asks the model", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  let calls = 0;
+  await page.route("**/api/weather", (route) => {
+    calls++;
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postData()).toBeNull();
+    return route.fulfill({ json: weather });
+  });
+  await page.goto("/");
+  const input = page.getByLabel("Ask a question");
+  await input.fill("/");
+  const option = page.getByRole("option", { name: /\/weather/ });
+  await expect(option).toBeVisible();
+  await expect(input).toHaveAttribute("aria-expanded", "true");
+  await input.press("ArrowDown");
+  await expect(option).toHaveAttribute("aria-selected", "true");
+  const axe = await new AxeBuilder({ page }).include("form").analyze();
+  expect(axe.violations).toEqual([]);
+  await input.press("Escape");
+  await expect(option).toBeHidden();
+  await expect(input).toHaveValue("/");
+  await input.press("w");
+  await input.press("ArrowUp");
+  await page.keyboard.down("Enter");
+  await expect(input).toHaveValue("/weather");
+  // Holding the completion key is not a second confirmation.
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await expect(option).toBeHidden();
+  await expect(input).toBeFocused();
+  await expect(page.getByTestId("exchange")).toHaveCount(0);
+  expect(calls).toBe(0);
+  await input.press("Enter");
+  await expect(page.getByTestId("exchange")).toContainText(result);
+  await expect(page.getByRole("main").getByRole("status")).toHaveText(result);
+  await expect(page.getByRole("link", { name: /Open-Meteo/ })).toHaveAttribute(
+    "href",
+    "https://open-meteo.com/",
+  );
+  await expect(page.getByRole("link", { name: "CC BY 4.0" })).toHaveAttribute(
+    "href",
+    "https://creativecommons.org/licenses/by/4.0/",
+  );
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  expect(calls).toBe(1);
+  expect(
+    await page.evaluate(() => [
+      window.__answers.requests.length,
+      window.__answers.accessRequests,
+      window.__answers.tokens.length,
+    ]),
+  ).toEqual([0, 0, 0]);
+});
+
+test("pointer completion preserves arguments, caret and unknown drafts", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto("/");
+  const input = page.getByLabel("Ask a question");
+  await input.fill("  /we  Paris");
+  await expect(page.getByRole("listbox")).toBeHidden();
+  for (let i = 0; i < "  Paris".length; i++) await input.press("ArrowLeft");
+  const option = page.getByRole("option");
+  if (isMobile) await option.tap();
+  else await option.click();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("  /weather  Paris");
+  expect(
+    await input.evaluate((element: HTMLInputElement) => element.selectionStart),
+  ).toBe(10);
+  await page.getByRole("button", { name: "Send question" }).click();
+  await expect(page.locator("form").getByRole("alert")).toContainText(
+    "Usage: /weather",
+  );
+  await expect(input).toHaveValue("  /weather  Paris");
+  await input.fill("/unknown");
+  await input.press("Enter");
+  await expect(page.locator("form").getByRole("alert")).toContainText(
+    "Unknown command",
+  );
+  await expect(input).toHaveValue("/unknown");
+  await expect(page.getByTestId("exchange")).toHaveCount(0);
+  expect(await page.evaluate(() => window.__answers.accessRequests)).toBe(0);
+});
+
+test("composition and its confirming Enter cannot complete or submit a command", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const input = page.getByLabel("Ask a question");
+  await input.fill("/we");
+  await input.dispatchEvent("compositionstart");
+  await expect(page.getByRole("option")).toBeHidden();
+  await input.press("ArrowDown");
+  await input.press("Enter");
+  await input.evaluate((e: HTMLInputElement) => e.form?.requestSubmit());
+  await expect(page.locator("form").getByRole("alert")).toHaveCount(0);
+  await input.dispatchEvent("compositionend");
+  await input.press("Enter");
+  await input.evaluate((e: HTMLInputElement) => e.form?.requestSubmit());
+  await expect(page.locator("form").getByRole("alert")).toHaveCount(0);
+  await expect(input).toHaveValue("/we");
+  await expect(page.getByTestId("exchange")).toHaveCount(0);
+});
+
+test("weather stays out of short history and last shown references", async ({
+  page,
+}) => {
+  await page.route("**/api/weather", (route) =>
+    route.fulfill({ json: weather }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: /^Notes/ }).click();
+  await expect(page.getByTestId("answer")).toHaveAttribute(
+    "data-state",
+    "complete",
+  );
+  const input = page.getByLabel("Ask a question");
+  for (const count of [1, 2]) {
+    await input.fill("/weather");
+    await page.getByRole("button", { name: "Send question" }).click();
+    await expect(page.getByTestId("exchange").nth(count)).toContainText(result);
+  }
+  await input.fill("第二篇");
+  await input.press("Enter");
+  await expect(
+    page.getByTestId("exchange").last().getByTestId("answer"),
+  ).toHaveAttribute("data-state", "complete");
+  await expect(
+    page.getByTestId("exchange").getByRole("heading", { level: 2 }),
+  ).toHaveText([
+    "What have you been learning?",
+    "/weather",
+    "/weather",
+    "第二篇",
+  ]);
+  const requests = await page.evaluate(() => window.__answers.requests);
+  expect(requests).toHaveLength(2);
+  expect(requests[1].previous?.question).toBe("What have you been learning?");
+  expect(requests[1].lastShownReferences).toHaveLength(5);
+  expect(JSON.stringify(requests)).not.toMatch(/weather|Lisbon/);
+});
+
+test("weather failures stay local and are not retried", async ({ page }) => {
+  let calls = 0;
+  await page.route("**/api/weather", (route) => {
+    const status = [422, 429, 503, 0, 200][calls++];
+    return status
+      ? route.fulfill({ status, body: "not a forecast" })
+      : route.abort();
+  });
+  await page.goto("/");
+  const input = page.getByLabel("Ask a question");
+  const unavailable = /temporarily unavailable/;
+  for (const expected of [
+    /estimate your location/,
+    /Too many requests/,
+    unavailable,
+    unavailable,
+    unavailable,
+  ]) {
+    await input.fill("/weather");
+    await input.press("Enter");
+    await expect(
+      page.getByTestId("exchange").last().getByRole("alert"),
+    ).toHaveText(expected);
+  }
+  expect(calls).toBe(5);
+  await expect(page.getByTestId("exchange")).toHaveCount(5);
+  expect(await page.evaluate(() => window.__answers.accessRequests)).toBe(0);
+});
+
+test("weather remains pending across navigation and clear aborts and discards late results", async ({
+  page,
+}) => {
+  await page.addInitScript((weather) => {
+    const original = window.fetch;
+    window.fetch = (url, init) => {
+      if (url !== "/api/weather") return original(url, init);
+      init?.signal?.addEventListener(
+        "abort",
+        () => (document.body.dataset.cancelled = "yes"),
+      );
+      return new Promise<Response>((resolve) =>
+        window.addEventListener(
+          "finish-weather",
+          () => resolve(Response.json(weather)),
+          { once: true },
+        ),
+      );
+    };
+  }, weather);
+  await page.goto("/");
+  const input = page.getByLabel("Ask a question");
+  await input.fill("/weather");
+  await input.press("Enter");
+  await expect(page.getByTestId("waiting-indicator")).toBeVisible();
+  await input.fill("draft");
+  await expect(
+    page.getByRole("button", { name: "Send question" }),
+  ).toBeDisabled();
+  await page.getByRole("link", { name: "Notes", exact: true }).click();
+  await page.getByRole("link", { name: "Home", exact: true }).click();
+  await expect(page.getByTestId("waiting-indicator")).toBeVisible();
+  await page.getByRole("button", { name: "Clear conversation" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-cancelled", "yes");
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-weather")));
+  await expect(input).toHaveValue("");
+  await expect(page.getByTestId("exchange")).toHaveCount(0);
+});

@@ -61,7 +61,7 @@ test("tabbing between cards and input keeps one listening gesture; leaving resto
   await expect(svgOf(page)).toHaveAttribute("data-state", "listening");
   await watchStateChanges(page);
   for (let i = 0; i < 4; i++) await page.keyboard.press("Tab");
-  const input = page.getByRole("textbox");
+  const input = page.getByRole("combobox");
   await expect(input).toBeFocused();
   await input.fill("Projects");
   await page.clock.fastForward(8_000);
@@ -82,7 +82,7 @@ test("hover and focus cooperate without restarting listening or clearing the oth
   await openIdle(page);
   const projects = page.getByRole("button", { name: /^Projects/ });
   const notes = page.getByRole("button", { name: /^Notes/ });
-  const input = page.getByRole("textbox");
+  const input = page.getByRole("combobox");
   await notes.hover();
   await expect(svgOf(page)).toHaveAttribute("data-state", "listening");
   await watchStateChanges(page);

@@ -93,7 +93,7 @@ test("a quiet focused input can sleep; typing and submitting immediately take ov
   await page.clock.install();
   await openIdle(page);
   await page.keyboard.press("Shift");
-  const input = page.getByRole("textbox");
+  const input = page.getByRole("combobox");
   await input.fill("Projects");
   await expect(svgOf(page)).toHaveAttribute("data-state", "listening");
   await page.clock.fastForward(60_100);

@@ -16,7 +16,7 @@ test("conversation survives reading and navigation, then clears on reload", asyn
     .first();
   await expect(firstNote).toBeVisible();
   await page
-    .getByRole("textbox", { name: "Ask a question" })
+    .getByRole("combobox", { name: "Ask a question" })
     .fill("Show me your projects");
   await page.getByRole("button", { name: "Send question" }).click();
   await expect(page.getByTestId("exchange")).toHaveCount(2);
@@ -250,7 +250,7 @@ test("topic submission and clearing also clear the unfinished input", async ({
   page,
 }) => {
   await page.goto("/");
-  const input = page.getByRole("textbox", { name: "Ask a question" });
+  const input = page.getByRole("combobox", { name: "Ask a question" });
   await input.fill("An unfinished question");
   await page.getByRole("button", { name: /^Notes/ }).click();
   await expect(page.getByTestId("exchange")).toHaveCount(1);
@@ -268,7 +268,7 @@ test("long continuous questions wrap without horizontal scrolling", async ({
   page,
 }) => {
   await page.goto("/");
-  const input = page.getByRole("textbox", { name: "Ask a question" });
+  const input = page.getByRole("combobox", { name: "Ask a question" });
   await input.fill("a".repeat(300));
   await page.getByRole("button", { name: "Send question" }).click();
   const conversation = page.getByRole("region", { name: "Conversation" });

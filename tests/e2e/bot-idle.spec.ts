@@ -39,7 +39,7 @@ test("idle expression yields to exploration, input and writing", async ({
   else await topic.hover();
   await expect(bot).toHaveAttribute("data-scene", "listening");
   await expect(svg).toHaveAttribute("data-state", "listening");
-  await page.getByRole("textbox").focus();
+  await page.getByRole("combobox").focus();
   await expect(svg).toHaveAttribute("data-state", "listening");
   await page.clock.fastForward(11_000);
   await expect(svg).toHaveAttribute("data-state", "listening");

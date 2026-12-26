@@ -55,6 +55,8 @@
 | A11Y-01 | 所有交互元素有可访问名称与可见焦点；图标按钮必须有 `aria-label`；键盘顺序 = 视觉顺序                       | WCAG + CDS 08          | axe + e2e        | 采用                                                 |
 | A11Y-02 | 正文 4.5:1，大字/图形 3:1；暗色不用纯黑/纯白；颜色不是唯一信息载体                                         | WCAG                   | axe + 评审       | 采用                                                 |
 
+Composer 命令菜单（INT-01/04、VIS-05、A11Y-01/02）：按 [WAI-ARIA combobox](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/) 保持输入框焦点，方向键导航，Enter、点击或轻触只替换命令词，保留参数和光标；Esc 收起，Tab 正常离开。组合输入期间隐藏候选并阻止提交，结束后 500ms 内拦截假回车。结果复用会话滚动、等待和最终播报（INT-02、STATE-01/02），320px 允许说明和署名换行。见 `tests/e2e/weather.spec.ts`。
+
 候选：**INT-05** 网格方向键漫游 + Home/End；先作为 A11Y-01 的子项，主题卡改动时升级为正式规则。
 
 ## 四、工程

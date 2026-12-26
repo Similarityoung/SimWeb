@@ -82,9 +82,28 @@ export function Transcript({
               >
                 {message.question}
               </h2>
-              {message.text && (
-                <AnswerContent message={message} catalog={catalog} />
-              )}
+              {message.text &&
+                (message.skill === "weather" ? (
+                  <div className="text-body">
+                    <p>{message.text}</p>
+                    <p className="text-muted-foreground">
+                      Approximate IP location · Weather by{" "}
+                      <a className="underline" href="https://open-meteo.com/">
+                        Open-Meteo
+                      </a>{" "}
+                      (
+                      <a
+                        className="underline"
+                        href="https://creativecommons.org/licenses/by/4.0/"
+                      >
+                        CC BY 4.0
+                      </a>
+                      )
+                    </p>
+                  </div>
+                ) : (
+                  <AnswerContent message={message} catalog={catalog} />
+                ))}
               {message.error ? (
                 <p role="alert" className="mt-3 text-body text-accent">
                   {message.error}
