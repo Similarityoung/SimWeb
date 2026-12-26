@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fakeDeepSeek } from "../../../tests/answer-upstream";
+import { APICallError } from "ai";
+import { MockLanguageModelV4 } from "ai/test";
+import { fakeGateway } from "../../../tests/answer-upstream";
 import { createAnswerStream } from "./service.server";
 import { answerErrors, type Answer, type AnswerRequest } from "./schema";
 
@@ -14,14 +16,17 @@ const answer: Answer = {
   references: [{ type: "project", id: "simweb" }],
 };
 
-test("real DeepSeek provider parses fragmented UTF-8 JSON into progressive SDK UI data", async () => {
+test("Gateway restricts routing to DeepSeek and parses fragmented UTF-8 JSON into progressive SDK UI data", async () => {
   let calls = 0;
-  const model = fakeDeepSeek(JSON.stringify(answer), {
+  const model = fakeGateway(JSON.stringify(answer), {
     inspect(body) {
       calls++;
-      assert.deepEqual(body.thinking, { type: "disabled" });
-      assert.equal(body.stream, true);
-      assert.deepEqual(body.response_format, { type: "json_object" });
+      assert.deepEqual(body.providerOptions, {
+        gateway: { only: ["deepseek"] },
+        deepseek: { thinking: { type: "disabled" } },
+      });
+      assert.equal(body.maxOutputTokens, 2048);
+      assert.equal((body.responseFormat as { type: string }).type, "json");
     },
   });
   const events = [];
@@ -71,10 +76,12 @@ for (const [label, output, options] of [
     {},
   ],
   ["rate limited", "", { status: 429 }],
+  ["budget exceeded", "", { status: 402 }],
+  ["provider unavailable", "", { status: 503 }],
 ] as const)
   test(`failed streams never declare completion: ${label}`, async () => {
     let calls = 0;
-    const model = fakeDeepSeek(output, {
+    const model = fakeGateway(output, {
       ...options,
       inspect: () => {
         calls++;
@@ -99,5 +106,38 @@ for (const [label, output, options] of [
     assert.ok(error);
     assert.ok(!error.errorText.includes("PRIVATE"));
     if ("status" in options)
-      assert.equal(error.errorText, answerErrors.limited);
+      assert.equal(
+        error.errorText,
+        {
+          402: answerErrors.budget,
+          429: answerErrors.limited,
+          503: answerErrors.unavailable,
+        }[options.status],
+      );
+  });
+
+for (const [statusCode, message] of [
+  [402, answerErrors.budget],
+  [429, answerErrors.limited],
+  [503, answerErrors.unavailable],
+] as const)
+  test(`API call error ${statusCode} is redacted without retrying`, async (t) => {
+    const log = t.mock.method(console, "error", () => {});
+    const model = new MockLanguageModelV4({
+      doStream: async () => {
+        throw new APICallError({
+          statusCode,
+          message: "PRIVATE",
+          url: "https://example.com",
+          requestBodyValues: { prompt: "PRIVATE prompt" },
+          responseBody: "PRIVATE response",
+        });
+      },
+    });
+    const events = await Array.fromAsync(
+      createAnswerStream(request, new AbortController().signal, model),
+    );
+    assert.equal(model.doStreamCalls.length, 1);
+    assert.deepEqual(events.at(-1), { type: "error", errorText: message });
+    assert.equal(log.mock.callCount(), 0);
   });

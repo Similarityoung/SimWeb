@@ -15,6 +15,8 @@ declare global {
       manual: boolean;
       tokens: string[];
       handshakes: number;
+      accessChecks: number;
+      challengeNext?: boolean;
       requests: AnswerRequest[];
       pending: Array<() => boolean>;
       advance: (count?: number) => void;
@@ -107,6 +109,7 @@ export const test = base.extend<{ answerMock: void }>({
           manual: false,
           tokens: [],
           handshakes: 0,
+          accessChecks: 0,
           requests: [],
           pending: [],
           advance(count = 1) {
@@ -133,6 +136,7 @@ export const test = base.extend<{ answerMock: void }>({
               window.__answers.handshakes++;
               return new Response(null, { status: 204 });
             }
+            window.__answers.accessChecks++;
             return new Response(null, {
               status: window.__answers.handshakes ? 204 : 401,
             });
@@ -140,9 +144,14 @@ export const test = base.extend<{ answerMock: void }>({
           if (pathname !== "/api/answer") return nativeFetch(input, init);
           const body = JSON.parse(String(init?.body)) as AnswerRequest;
           const control = window.__answers;
-          if (!control.handshakes)
-            throw new Error("Missing access qualification");
           control.requests.push(body);
+          if (control.challengeNext) {
+            control.challengeNext = false;
+            return Response.json(
+              { verificationRequired: true },
+              { status: 403 },
+            );
+          }
           if (control.failNext) {
             const status = control.failNext;
             control.failNext = undefined;

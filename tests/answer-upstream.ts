@@ -1,55 +1,98 @@
-import { createDeepSeek } from "@ai-sdk/deepseek";
+import { createGateway } from "ai";
 
-// Real provider + SDK parsing against a controlled HTTP body; no model credentials.
-export function fakeDeepSeek(
+// Exercise the real Gateway transport with a controlled v4 language-model stream.
+export function gatewayResponse(
   output: string,
   options: {
     finish?: string;
     error?: boolean;
     status?: number;
+    usage?: boolean;
+  } = {},
+) {
+  if (options.status)
+    return Response.json(
+      {
+        error: {
+          message: "PRIVATE provider detail",
+          type:
+            options.status === 402
+              ? "quota_for_entity_exceeded"
+              : "server_error",
+        },
+        generationId: "gen_error",
+      },
+      { status: options.status },
+    );
+
+  const events: unknown[] = [
+    { type: "stream-start", warnings: [] },
+    { type: "text-start", id: "test" },
+  ];
+  if (options.error)
+    events.push({
+      type: "error",
+      error: { message: "PRIVATE provider detail" },
+    });
+  for (let i = 0; i < output.length; i += 7)
+    events.push({
+      type: "text-delta",
+      id: "test",
+      delta: output.slice(i, i + 7),
+    });
+  events.push(
+    { type: "text-end", id: "test" },
+    {
+      type: "finish",
+      finishReason: { unified: options.finish ?? "stop" },
+      usage:
+        options.usage === false
+          ? { inputTokens: {}, outputTokens: {} }
+          : {
+              inputTokens: { total: 123, cacheRead: 45 },
+              outputTokens: { total: 17 },
+              raw: { private: "PRIVATE raw usage" },
+            },
+      providerMetadata:
+        options.usage === false
+          ? undefined
+          : {
+              gateway: {
+                generationId: "gen_fixture",
+                gatewayCost: "0.00023",
+                cost: "0.00020",
+                routing: { private: "PRIVATE metadata" },
+              },
+            },
+    },
+  );
+  const bytes = new TextEncoder().encode(
+    events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
+  );
+  return new Response(
+    new ReadableStream({
+      start(controller) {
+        // Deliberately split UTF-8 and JSON tokens across transport chunks.
+        for (let i = 0; i < bytes.length; i += 19)
+          controller.enqueue(bytes.slice(i, i + 19));
+        controller.close();
+      },
+    }),
+    { headers: { "Content-Type": "text/event-stream" } },
+  );
+}
+
+export function fakeGateway(
+  output: string,
+  options: Parameters<typeof gatewayResponse>[1] & {
     inspect?: (request: Record<string, unknown>) => void;
   } = {},
 ) {
-  return createDeepSeek({
-    apiKey: "test-only",
+  return createGateway({
+    apiKey: "fixture",
     fetch: async (_url, init) => {
       options.inspect?.(JSON.parse(String(init?.body)));
-      if (options.status)
-        return new Response("unavailable", { status: options.status });
-      const chunk = (content: string, finish: string | null = null) => ({
-        id: "test",
-        object: "chat.completion.chunk",
-        created: 1,
-        model: "deepseek-flash",
-        choices: [{ index: 0, delta: { content }, finish_reason: finish }],
-      });
-      const events: unknown[] = [];
-      if (options.error)
-        events.push({
-          error: {
-            message: "PRIVATE provider detail",
-            type: "server_error",
-            code: "error",
-          },
-        });
-      for (let i = 0; i < output.length; i += 7)
-        events.push(chunk(output.slice(i, i + 7)));
-      events.push(chunk("", options.finish ?? "stop"));
-      const bytes = new TextEncoder().encode(
-        events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("") +
-          "data: [DONE]\n\n",
-      );
-      return new Response(
-        new ReadableStream({
-          start(controller) {
-            // Deliberately split UTF-8 and JSON tokens across transport chunks.
-            for (let i = 0; i < bytes.length; i += 19)
-              controller.enqueue(bytes.slice(i, i + 19));
-            controller.close();
-          },
-        }),
-        { headers: { "Content-Type": "text/event-stream" } },
-      );
+      return gatewayResponse(output, options);
     },
-  })("deepseek-flash");
+  })("deepseek/deepseek-v4.1-flash");
 }

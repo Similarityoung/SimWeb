@@ -1,6 +1,7 @@
 import {
   ACCESS_COOKIE,
   accessCookieHeader,
+  isSameOriginPost,
   issueAccessPass,
   readCookie,
   verifyAccessPass,
@@ -15,11 +16,6 @@ function error(status: number, message: string): Response {
   return Response.json({ error: message }, { status, headers: noStore });
 }
 
-function sameOrigin(request: Request): boolean {
-  const origin = request.headers.get("origin");
-  return !origin || origin === new URL(request.url).origin;
-}
-
 export function GET(request: Request): Response {
   const valid = verifyAccessPass(
     readCookie(request, ACCESS_COOKIE),
@@ -30,8 +26,14 @@ export function GET(request: Request): Response {
 
 export async function POST(request: Request): Promise<Response> {
   if (!isAiEnabled()) return error(503, answerErrors.unavailable);
-  if (!sameOrigin(request))
-    return error(403, "Cross-origin requests are not allowed.");
+  if (!isSameOriginPost(request))
+    return Response.json(
+      {
+        error: "Cross-origin requests are not allowed.",
+        verificationRequired: false,
+      },
+      { status: 403, headers: noStore },
+    );
   const verification = await verifyTurnstile(request);
   if (verification === "invalid") return error(403, answerErrors.verification);
   if (verification === "unavailable")
