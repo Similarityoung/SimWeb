@@ -24,6 +24,8 @@ function costUsd(value: unknown) {
     : numeric(value);
 }
 
+const gatewayGenerationIdPattern = /^gen_[0-9A-HJKMNP-TV-Z]{26}$/;
+
 export class AnswerTelemetry {
   private readonly start = performance.now();
   private ttftMs: number | null = null;
@@ -66,7 +68,9 @@ export class AnswerTelemetry {
           endpoint: "answer",
           model: ANSWER_MODEL,
           gatewayGenerationId:
-            typeof id === "string" && /^[\w-]{1,128}$/.test(id) ? id : null,
+            typeof id === "string" && gatewayGenerationIdPattern.test(id)
+              ? id
+              : null,
           region: process.env.VERCEL_REGION ?? null,
           verificationDecision: this.verificationDecision,
           rateLimitDecision,

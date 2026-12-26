@@ -29,7 +29,7 @@ test("events time only the first text, preserve zero counts and whitelist fields
   event.recordUsage(usage, {
     gateway: {
       cost: "0.00001",
-      generationId: "gen_fixture",
+      generationId: "gen_01ARZ3NDEKTSV4RRFFQ69G5FAV",
       content: "PRIVATE",
     },
   });
@@ -45,7 +45,7 @@ test("events time only the first text, preserve zero counts and whitelist fields
     requestId: data.requestId,
     model: "deepseek/deepseek-v4.1-flash",
     region: process.env.VERCEL_REGION ?? null,
-    gatewayGenerationId: "gen_fixture",
+    gatewayGenerationId: "gen_01ARZ3NDEKTSV4RRFFQ69G5FAV",
     verificationDecision: "skipped",
     rateLimitDecision: "passed",
     outcome: "success",

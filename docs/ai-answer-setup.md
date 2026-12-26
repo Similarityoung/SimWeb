@@ -58,6 +58,8 @@ npm run test:e2e
 
 模块测试使用真实 Gateway SDK 解析受控 HTTP/SSE，浏览器 fixture 模拟资格查询、挑战、握手和模型流。官方测试响应的固定 hostname/action 只能用于测试，生产继续严格检查。参见 [Turnstile 测试密钥](https://developers.cloudflare.com/turnstile/troubleshooting/testing/)。
 
+问答函数在 `vercel.json` 显式启用 Vercel 的 `supportsCancellation`。本地 abort 测试只验证 Route Handler 将 `AbortSignal` 传到受控 Gateway 并结束流，无法证明线上浏览器断连停止了平台执行或计费。部署后由 Owner 使用真实浏览器取消请求，并同时核对 Runtime Logs 与 Gateway Request Logs。参考 [Vercel Function cancellation](https://vercel.com/docs/functions/functions-api-reference)。
+
 ## 历史基线（迁移前的直连和首次强制验证）
 
 2026-09-29 在 Next dev 和 production 模式以本地受控上游验证了正常 SSE 流及“浏览器中断 → route request.signal → 上游连接关闭”。随后按用户授权配置本地密钥，完成三次真实 DeepSeek 浏览器问答：Notes 渐进输出并显示五张卡片；“第二篇展开讲讲”正确定位《评估与观测》，内容与公开正文一致；天气问题被拒答且没有卡片。密钥文件已确认被 Git 忽略，权限为 0600。

@@ -124,7 +124,7 @@ AI Gateway 提供 Request Logs（保留 **30 天**路由明细）与 Observabili
 | requestId                                  | 应用生成的 UUID，另可附 `vercelRequestId`（来自 `x-vercel-id`）作平台日志关联                                                      |
 | endpoint                                   | `answer`，未来模型接口使用稳定白名单名称                                                                                           |
 | model                                      | 实际模型 ID（不拼入密钥或 URL）                                                                                                    |
-| gatewayGenerationId                        | Gateway 返回的 generation ID，未生成时为空                                                                                         |
+| gatewayGenerationId                        | 仅接受官方 `gen_<ULID>` 格式的 Gateway generation ID，未生成或格式不符时为空                                                     |
 | region                                     | `process.env.VERCEL_REGION`，本地或缺失时为空                                                                                      |
 | verificationDecision                       | `reused`、`challenged`（需验证并已拦截要求握手）、`skipped`（无风险放行）、`denied`（硬拒）                                        |
 | rateLimitDecision                          | `passed`、`app_rejected`、`upstream_429`、`gateway_402`（WAF 429 由 WAF Traffic 承担）                                             |
@@ -134,11 +134,13 @@ AI Gateway 提供 Request Logs（保留 **30 天**路由明细）与 Observabili
 | inputTokens、outputTokens、cacheReadTokens | 从 AI SDK 7 的 `usage` 与 `usage.inputTokenDetails?.cacheReadTokens` 读取（v7 已移除旧 `cachedInputTokens`），缺失时不猜 0         |
 | costUsd                                    | 从 `(await result.providerMetadata)?.gateway` 读取 `gatewayCost ?? cost`，缺失时为空                                               |
 
-**隐私与安全红线**：事件明确不包含 prompt、回答、检索文章、引用内容、请求体、access Cookie、Turnstile token、API Key、原始 IP、地理位置、完整 User-Agent。**严禁将原始异常对象直接传入 `console.error`**（AI SDK 的 `APICallError` 包含 `requestBodyValues` 与 `responseBody`，会泄露系统提示词、文章摘录和用户问题），只记录白名单错误类别与 HTTP 状态码。默认不记录 IP 摘要；若日后确需关联同一访客失败，须另行决定带轮换密钥的 HMAC 摘要。
+**隐私与安全红线**：事件明确不包含 prompt、回答、检索文章、引用内容、请求体、access Cookie、Turnstile token、API Key、原始 IP、地理位置、完整 User-Agent。服务端关闭 AI SDK 默认 warning logger，Gateway `stream-start.warnings` 不会经 `process.emitWarning` 输出。**严禁将原始异常对象直接传入 `console.error`**（AI SDK 的 `APICallError` 包含 `requestBodyValues` 与 `responseBody`，会泄露系统提示词、文章摘录和用户问题），只记录白名单错误类别与 HTTP 状态码。默认不记录 IP 摘要；若日后确需关联同一访客失败，须另行决定带轮换密钥的 HMAC 摘要。
 
 **非阻断写入与 Serverless 生命周期**：日志输出采用同步 `try { console.info(JSON.stringify(event)); } catch {}`，不引入悬空异步 Promise（防止 Serverless 响应关闭后任务被冻结丢失；若未来改为异步外发，必须使用 `next/server` 的 `after()` 并仍吞掉观测异常）。`usage` 与 `providerMetadata` 通过 `streamText` 的 `onEnd`（AI SDK 7 中 `onFinish` 的现行名称）回调采集，只从 `usage` 和 `finalStep.providerMetadata.gateway` 提取白名单字段；请求取消、超时或上游报错时不阻塞等待未就绪 Promise，确保观测逻辑绝不影响回答流关闭或改变业务结果。
 
-依据：[AI Gateway Observability](https://vercel.com/docs/ai-gateway/observability-and-spend/observability)、[AI Gateway Request Logs](https://vercel.com/docs/ai-gateway/observability-and-spend/logs)、[AI Gateway Response Metadata](https://vercel.com/docs/ai-gateway/observability-and-spend/response-metadata)、[AI SDK 7 Usage](https://ai-sdk.dev/docs/reference/ai-sdk-core/stream-text)、[Vercel Runtime Logs](https://vercel.com/docs/logs/runtime)。
+Vercel Function 配置在 `vercel.json` 为问答 Route Handler 显式启用 `supportsCancellation`。本地取消测试只能证明 `request.signal` 传到 Gateway 并终止受控 fixture，不能证明部署后的浏览器断连已停止平台执行或计费；Owner 必须在部署后用真实浏览器、Runtime Logs 和 Gateway Request Logs 验证取消边界。
+
+依据：[AI Gateway Observability](https://vercel.com/docs/ai-gateway/observability-and-spend/observability)、[AI Gateway Request Logs](https://vercel.com/docs/ai-gateway/observability-and-spend/logs)、[AI Gateway Response Metadata](https://vercel.com/docs/ai-gateway/observability-and-spend/response-metadata)、[AI SDK 7 Usage](https://ai-sdk.dev/docs/reference/ai-sdk-core/stream-text)、[Vercel Runtime Logs](https://vercel.com/docs/logs/runtime)、[Vercel Function cancellation](https://vercel.com/docs/functions/functions-api-reference)。
 
 ## 5. 成本、额度与每日熔断
 
@@ -171,7 +173,7 @@ Owner 选择 **Project daily budget $1/天**，仅作用于本站项目，按 UT
 7. **429 与等待提示核验**：检查 WAF 429 实际响应头是否含 `Retry-After`，确认前端展示现有不可重试限流提示、不虚报精确倒计时；等待固定窗口重置后恢复正常。
 8. **异常触发 Turnstile 核验**：验证普通现代浏览器首访客无 Cookie 直接问答成功（零 Turnstile、零握手请求）；验证过期/伪造 Cookie 与缺失 `Sec-Fetch-Site` 时返回 `403` + `verificationRequired: true`（零模型调用），浏览器仅握手一次并在 6 小时内复用；验证缺失/跨源 `Origin` 直接 403 不触发挑战；验证同标签 60 秒第 3 次触发前端握手；验证错误 hostname/action、重复 token 与 Siteverify 不可用时零模型调用。
 9. **预算与 402 核验**：用受控低预算或非生产项目演练触发 `402 quota_for_entity_exceeded`，确认前端收到明确不可重试额度提示、零自动重试、不回退直连 DeepSeek，且自有事件记录 `rateLimitDecision: "gateway_402"` 与 `outcome: "budget_exceeded"`。
-10. **观测隐私与非阻断核验**：抽查 Runtime Logs 单条 `ai_request` JSON 与AI Gateway Request Logs，确认无 prompt、回答、文章摘录、Cookie、token、原始 IP 或 `APICallError.requestBodyValues`；验证观测写入抛错时问答流仍正常完成。
+10. **观测隐私、取消与非阻断核验**：抽查 Runtime Logs 单条 `ai_request` JSON 与AI Gateway Request Logs，确认无 prompt、回答、文章摘录、Cookie、token、原始 IP 或 `APICallError.requestBodyValues`；验证观测写入抛错时问答流仍正常完成。部署后用真实浏览器中断流并核对上游连接、Runtime Logs 与 Gateway 记录，本地 abort 测试不能替代这项线上验证。
 11. **回滚步骤**：先在 Vercel Firewall `View Audit Log` 执行 `Restore Configuration` 恢复上一 WAF 版本，再回滚应用部署或关闭 `DEEPSEEK_PUBLIC_ENABLED`（若涉及 DNS 变更，同步恢复 Cloudflare 代理记录）；严禁临时切回直连 DeepSeek 作为自动 fallback。
 
 ## 7. 实现拆分与 Owner 拍板
@@ -193,6 +195,12 @@ Owner 选择 **Project daily budget $1/天**，仅作用于本站项目，按 UT
 | 文档同步                      | `docs/ai-answer-setup.md`、`docs/frontend-architecture.md`、`.env.example`                                                                                                                                         | 更新新 WAF 规则、异常触发 Turnstile 契约、修订 PR #18“独立限流/不复用问答额度”表述、补充 Gateway/OIDC 配置                                                                                                                                                                           |
 
 issue #15 PR 不修改 `/api/weather` 业务实现。未来每新增一个模型类接口，均按同一标准流程同步更新：WAF 规则路径列表/OR 分支、观测 `endpoint` 白名单与上线验收表。
+
+### 相邻 PR 交接
+
+- PR #13 合并时保留其稳定的知识前缀、索引范围和上下文契约；按最终上下文形状适配 Gateway fixtures，不能用限流 PR 的受控响应覆盖知识前缀。
+- PR #18 合并后再核验 `/api/weather` 的实际路由、地理头和白名单，确认同一区域同一 IP 的 `POST /api/answer` 与 `POST /api/weather` 共享 600 秒 50 次额度，第 51 次返回 429，`/api/answer/access` 握手不计数，并删除任何“天气独立限流”旧措辞。
+- Owner 上线前核对旧 `DEEPSEEK_PUBLIC_ENABLED` 显式门禁仍然生效、OIDC 提前启用与回滚路径、`www.simi.host` 和 `sim-web.vercel.app` 两个入口的 DNS-only/Preview Deployment Protection、UTC 每日 $1 预算与 402 告警，以及真实模型、取消、日志和 Turnstile 多标签验收。本 PR 不合并 #13/#18，也不改平台配置。
 
 ### Owner 已确认的决策
 

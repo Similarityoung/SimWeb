@@ -222,7 +222,7 @@ test("ordinary first visit and valid pass without Fetch Metadata each generate o
   assert.equal(b.verificationDecision, "reused");
   assert.notEqual(a.requestId, b.requestId);
   assert.equal(a.model, "deepseek/deepseek-v4.1-flash");
-  assert.equal(a.gatewayGenerationId, "gen_fixture");
+  assert.equal(a.gatewayGenerationId, "gen_01ARZ3NDEKTSV4RRFFQ69G5FAV");
   assert.equal(a.inputTokens, 123);
   assert.equal(a.outputTokens, 17);
   assert.equal(a.cacheReadTokens, 45);
@@ -264,7 +264,7 @@ for (const [status, outcome, rate, message] of [
     const event = JSON.parse(events[0]);
     assert.equal(event.outcome, outcome);
     assert.equal(event.rateLimitDecision, rate);
-    assert.equal(event.gatewayGenerationId, "gen_error");
+    assert.equal(event.gatewayGenerationId, "gen_01ARZ3NDEKTSV4RRFFQ69G5FAW");
     assert.equal(event.ttftMs, null);
     assert.equal(event.inputTokens, null);
   });
@@ -292,7 +292,9 @@ test("a failing event sink cannot break rejection or completion with unavailable
   assert.match(await (await POST(request())).text(), /"status":"complete"/);
 });
 
-test("cancellation propagates to the Gateway and closes with one aborted event", async (t) => {
+test("local cancellation propagates to the Gateway and closes with one aborted event", async (t) => {
+  // This verifies AbortSignal propagation in the route only. A deployed client
+  // disconnect and its billing effect require an Owner-run Vercel verification.
   const { network, events } = observe(t);
   const controller = new AbortController();
   network.mock.mockImplementation(async (_url, init) => {

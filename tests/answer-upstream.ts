@@ -6,7 +6,10 @@ export function gatewayResponse(
   options: {
     finish?: string;
     error?: boolean;
+    errorStatus?: number;
     status?: number;
+    warning?: boolean;
+    generationId?: string;
     usage?: boolean;
   } = {},
 ) {
@@ -20,19 +23,29 @@ export function gatewayResponse(
               ? "quota_for_entity_exceeded"
               : "server_error",
         },
-        generationId: "gen_error",
+        generationId: "gen_01ARZ3NDEKTSV4RRFFQ69G5FAW",
       },
       { status: options.status },
     );
 
   const events: unknown[] = [
-    { type: "stream-start", warnings: [] },
+    {
+      type: "stream-start",
+      warnings: options.warning
+        ? [{ type: "other", message: "PRIVATE_MARKER" }]
+        : [],
+    },
     { type: "text-start", id: "test" },
   ];
   if (options.error)
     events.push({
       type: "error",
-      error: { message: "PRIVATE provider detail" },
+      error: {
+        message: "PRIVATE provider detail",
+        ...(options.errorStatus === undefined
+          ? {}
+          : { statusCode: options.errorStatus }),
+      },
     });
   for (let i = 0; i < output.length; i += 7)
     events.push({
@@ -58,7 +71,8 @@ export function gatewayResponse(
           ? undefined
           : {
               gateway: {
-                generationId: "gen_fixture",
+                generationId:
+                  options.generationId ?? "gen_01ARZ3NDEKTSV4RRFFQ69G5FAV",
                 gatewayCost: "0.00023",
                 cost: "0.00020",
                 routing: { private: "PRIVATE metadata" },

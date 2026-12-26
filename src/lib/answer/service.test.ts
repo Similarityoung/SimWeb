@@ -5,6 +5,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { fakeGateway } from "../../../tests/answer-upstream";
 import { createAnswerStream } from "./service.server";
 import { answerErrors, type Answer, type AnswerRequest } from "./schema";
+import { AnswerTelemetry } from "./telemetry.server";
 
 const request: AnswerRequest = {
   question: { type: "topic", topic: "about" },
@@ -115,6 +116,57 @@ for (const [label, output, options] of [
         }[options.status],
       );
   });
+
+for (const [statusCode, message] of [
+  [402, answerErrors.budget],
+  [429, answerErrors.limited],
+  [503, answerErrors.unavailable],
+] as const)
+  test(`stream error ${statusCode} is mapped from a plain SSE payload`, async () => {
+    const model = fakeGateway(JSON.stringify(answer), {
+      error: true,
+      errorStatus: statusCode,
+    });
+    const events = await Array.fromAsync(
+      createAnswerStream(request, new AbortController().signal, model),
+    );
+    assert.ok(
+      !events.some(
+        (event) =>
+          event.type === "finish" ||
+          (event.type === "data-answer" && event.data.status === "complete"),
+      ),
+    );
+    const error = events.find((event) => event.type === "error");
+    assert.ok(error);
+    assert.equal(error.errorText, message);
+    assert.doesNotMatch(error.errorText, /PRIVATE/);
+  });
+
+test("Gateway warning payloads and invalid generation IDs never reach logs", async (t) => {
+  const warnings = t.mock.method(process, "emitWarning", () => {});
+  const sink = t.mock.method(console, "info", () => {});
+  const telemetry = new AnswerTelemetry();
+  const events = await Array.fromAsync(
+    createAnswerStream(
+      request,
+      new AbortController().signal,
+      fakeGateway(JSON.stringify(answer), {
+        warning: true,
+        generationId: "PRIVATE_MARKER",
+      }),
+      telemetry,
+    ),
+  );
+  assert.deepEqual(events.at(-1), { type: "finish", finishReason: "stop" });
+  assert.equal(warnings.mock.callCount(), 0);
+  assert.equal(sink.mock.callCount(), 1);
+  assert.doesNotMatch(sink.mock.calls[0].arguments[0], /PRIVATE_MARKER/);
+  assert.equal(
+    JSON.parse(sink.mock.calls[0].arguments[0]).gatewayGenerationId,
+    null,
+  );
+});
 
 for (const [statusCode, message] of [
   [402, answerErrors.budget],
