@@ -53,15 +53,15 @@ function cleanTaxonomyValue(raw: string): string {
 
 export function normalizeCategory(raw: string): string {
   const cleaned = cleanTaxonomyValue(raw);
-  if (!cleaned) return "";
-  return CATEGORY_ALIASES[cleaned.toLowerCase()] ?? cleaned;
+  const lower = cleaned.toLowerCase();
+  return Object.hasOwn(CATEGORY_ALIASES, lower)
+    ? CATEGORY_ALIASES[lower]
+    : cleaned;
 }
 
 export function normalizeTag(raw: string): string {
-  const cleaned = cleanTaxonomyValue(raw).replace(/^#+/, "").trim();
-  if (!cleaned) return "";
-  const lower = cleaned.toLowerCase();
-  return TAG_ALIASES[lower] ?? lower;
+  const lower = cleanTaxonomyValue(raw).replace(/^#+/, "").trim().toLowerCase();
+  return Object.hasOwn(TAG_ALIASES, lower) ? TAG_ALIASES[lower] : lower;
 }
 
 function dedupeNormalized(
