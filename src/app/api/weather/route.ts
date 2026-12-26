@@ -37,8 +37,40 @@ const conditions: Readonly<Record<number, string>> = {
   97: "Heavy thunderstorm",
   99: "Thunderstorm with heavy hail",
 };
+
+type WeatherScene =
+  | "clear"
+  | "partly-cloudy"
+  | "cloudy"
+  | "fog"
+  | "drizzle"
+  | "rain"
+  | "snow"
+  | "storm";
+
+function sceneOf(code: number): WeatherScene | undefined {
+  if (!(code in conditions)) return;
+  if (code === 0 || code === 1) return "clear";
+  if (code === 2) return "partly-cloudy";
+  if (code === 3) return "cloudy";
+  if (code === 45 || code === 48) return "fog";
+  if (code >= 51 && code <= 57) return "drizzle";
+  if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) return "rain";
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return "snow";
+  return "storm";
+}
+
 const forecast = z.object({
-  current: z.object({ temperature_2m: z.number(), weather_code: z.int() }),
+  current: z.object({
+    temperature_2m: z.number(),
+    weather_code: z.int(),
+    is_day: z.union([z.literal(0), z.literal(1)]),
+  }),
+  daily: z.object({
+    time: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).length(5),
+    temperature_2m_max: z.array(z.number()).length(5),
+    temperature_2m_min: z.array(z.number()).length(5),
+  }),
 });
 
 function grid(value: string | null, limit: number) {
@@ -95,7 +127,10 @@ export async function POST(request: Request) {
   upstream.search = new URLSearchParams({
     latitude,
     longitude,
-    current: "temperature_2m,weather_code",
+    current: "temperature_2m,weather_code,is_day",
+    daily: "temperature_2m_max,temperature_2m_min",
+    timezone: "auto",
+    forecast_days: "5",
   }).toString();
   try {
     const response = await fetch(upstream, {
@@ -107,11 +142,24 @@ export async function POST(request: Request) {
       ]),
     });
     if (!response.ok) return failure(response.status === 429 ? 429 : 503);
-    const { current } = forecast.parse(await response.json());
+    const { current, daily } = forecast.parse(await response.json());
     const condition = conditions[current.weather_code];
-    if (!condition) return failure(503);
+    const scene = sceneOf(current.weather_code);
+    if (!condition || !scene) return failure(503);
+    const days = daily.time.map((date, i) => ({
+      date,
+      highC: daily.temperature_2m_max[i],
+      lowC: daily.temperature_2m_min[i],
+    }));
     return Response.json(
-      { place, temperatureC: current.temperature_2m, condition },
+      {
+        place,
+        temperatureC: current.temperature_2m,
+        condition,
+        scene,
+        isDay: current.is_day === 1,
+        forecast: days,
+      },
       { headers },
     );
   } catch {

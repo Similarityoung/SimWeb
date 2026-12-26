@@ -1,6 +1,14 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
+const forecast = [
+  { date: "2026-12-26", highC: -7, lowC: -16 },
+  { date: "2026-12-27", highC: -5, lowC: -13 },
+  { date: "2026-12-28", highC: -3, lowC: -10 },
+  { date: "2026-12-29", highC: -1, lowC: -8 },
+  { date: "2026-12-30", highC: 2, lowC: -6 },
+];
+
 for (const colorScheme of ["light", "dark"] as const) {
   test(`weather card fits its conversation and exposes named fields in ${colorScheme} mode`, async ({
     page,
@@ -17,6 +25,9 @@ for (const colorScheme of ["light", "dark"] as const) {
           place,
           temperatureC: -12.5,
           condition: "Thunderstorm with heavy hail",
+          scene: "storm",
+          isDay: true,
+          forecast,
         },
       }),
     );
@@ -24,6 +35,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(page.locator("html")).toContainClass(colorScheme);
     const input = page.getByRole("combobox", { name: "Ask a question" });
     await input.fill("/weather");
+    await expect(page.getByTestId("active-skill-pill")).toHaveText("weather");
     await input.press("Enter");
     const card = page.getByRole("article", {
       name: `Current weather near ${place}`,
@@ -33,6 +45,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(card.getByText("Conditions", { exact: true })).toHaveCount(1);
     await expect(card.getByText("-12.5 °C")).toBeVisible();
     await expect(card.getByText("Thunderstorm with heavy hail")).toBeVisible();
+    await expect(card.getByLabel("5-day forecast")).toBeVisible();
     const conversation = page.getByRole("region", { name: "Conversation" });
     expect(
       await conversation.evaluate((el) => el.scrollWidth <= el.clientWidth),

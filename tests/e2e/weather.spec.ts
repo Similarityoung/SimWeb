@@ -1,10 +1,23 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "./answer-fixture";
 
-const weather = { place: "Lisbon", temperatureC: 16.5, condition: "Clear sky" };
+const weather = {
+  place: "Lisbon",
+  temperatureC: 16.5,
+  condition: "Clear sky",
+  scene: "clear",
+  isDay: true,
+  forecast: [
+    { date: "2026-12-26", highC: 20, lowC: 11 },
+    { date: "2026-12-27", highC: 19, lowC: 12 },
+    { date: "2026-12-28", highC: 16, lowC: 10 },
+    { date: "2026-12-29", highC: 17, lowC: 9 },
+    { date: "2026-12-30", highC: 21, lowC: 12 },
+  ],
+};
 const result = "Near Lisbon · 16.5 °C · Clear sky";
 
-test("slash menu completes before submitting and never asks the model", async ({
+test("slash menu completes into a pill before submitting and never asks the model", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 640 });
@@ -31,7 +44,8 @@ test("slash menu completes before submitting and never asks the model", async ({
   await input.press("w");
   await input.press("ArrowUp");
   await page.keyboard.down("Enter");
-  await expect(input).toHaveValue("/weather");
+  await expect(page.getByTestId("active-skill-pill")).toHaveText("weather");
+  await expect(input).toHaveValue("");
   // Holding the completion key is not a second confirmation.
   await page.keyboard.down("Enter");
   await page.keyboard.up("Enter");
@@ -51,6 +65,7 @@ test("slash menu completes before submitting and never asks the model", async ({
   ).toBeVisible();
   await expect(card.getByText("16.5 °C")).toBeVisible();
   await expect(card.getByText("Clear sky")).toBeVisible();
+  await expect(card.getByLabel("5-day forecast")).toBeVisible();
   await expect(card.getByText(/Approximate IP location/)).toBeVisible();
   await expect(page.getByTestId("answer")).toHaveCount(0);
   await expect(page.getByRole("main").getByRole("status")).toHaveText(result);
@@ -75,7 +90,7 @@ test("slash menu completes before submitting and never asks the model", async ({
   ).toEqual([0, 0, 0]);
 });
 
-test("Tab completes the selected command once and otherwise navigates normally", async ({
+test("Tab completes the selected command into a pill once and otherwise navigates normally", async ({
   page,
 }) => {
   let requests = 0;
@@ -89,7 +104,7 @@ test("Tab completes the selected command once and otherwise navigates normally",
   await input.fill("/w");
   await input.press("ArrowDown");
   await input.press("Tab");
-  await expect(input).toHaveValue("/weather");
+  await expect(page.getByTestId("active-skill-pill")).toHaveText("weather");
   await expect(input).toBeFocused();
   await expect(input).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByTestId("exchange")).toHaveCount(0);
@@ -109,9 +124,15 @@ test("Tab completes the selected command once and otherwise navigates normally",
   await input.press("Tab");
   await expect(send).toBeFocused();
   await expect(input).toHaveValue("/");
+  // Backspace removes an active pill cleanly.
+  await input.fill("/weather");
+  await expect(page.getByTestId("active-skill-pill")).toBeVisible();
+  await input.press("Backspace");
+  await expect(page.getByTestId("active-skill-pill")).toHaveCount(0);
+  await expect(input).toHaveValue("");
 });
 
-test("pointer completion preserves arguments, caret and unknown drafts", async ({
+test("pointer completion preserves arguments and invalid commands stay silent without a pill", async ({
   page,
   isMobile,
 }) => {
@@ -125,19 +146,23 @@ test("pointer completion preserves arguments, caret and unknown drafts", async (
   else await option.click();
   await expect(input).toBeFocused();
   await expect(input).toHaveValue("  /weather  Paris");
+  await expect(page.getByTestId("active-skill-pill")).toHaveCount(0);
   expect(
     await input.evaluate((element: HTMLInputElement) => element.selectionStart),
   ).toBe(10);
   await page.getByRole("button", { name: "Send question" }).click();
-  await expect(page.locator("form").getByRole("alert")).toContainText(
-    "Usage: /weather",
-  );
+  await expect(page.locator("form").getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("listbox")).toBeHidden();
   await expect(input).toHaveValue("  /weather  Paris");
+  // Typing extra arguments after a pill unwraps it to plain text silently.
+  await input.fill("/weather");
+  await expect(page.getByTestId("active-skill-pill")).toBeVisible();
+  await input.type(" Paris");
+  await expect(page.getByTestId("active-skill-pill")).toHaveCount(0);
+  await expect(input).toHaveValue("/weather Paris");
   await input.fill("/unknown");
   await input.press("Enter");
-  await expect(page.locator("form").getByRole("alert")).toContainText(
-    "Unknown command",
-  );
+  await expect(page.locator("form").getByRole("alert")).toHaveCount(0);
   await expect(input).toHaveValue("/unknown");
   await expect(page.getByTestId("exchange")).toHaveCount(0);
   expect(await page.evaluate(() => window.__answers.accessRequests)).toBe(0);

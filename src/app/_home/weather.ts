@@ -1,9 +1,30 @@
 import { z } from "zod";
 
+export const weatherScene = z.enum([
+  "clear",
+  "partly-cloudy",
+  "cloudy",
+  "fog",
+  "drizzle",
+  "rain",
+  "snow",
+  "storm",
+]);
+export type WeatherScene = z.infer<typeof weatherScene>;
+
+const forecastDay = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  highC: z.number(),
+  lowC: z.number(),
+});
+
 const weather = z.object({
   place: z.string().trim().min(1).max(100),
   temperatureC: z.number(),
   condition: z.string().trim().min(1).max(80),
+  scene: weatherScene,
+  isDay: z.boolean(),
+  forecast: z.array(forecastDay).length(5),
 });
 export type Weather = z.infer<typeof weather>;
 const unavailable = "Weather is temporarily unavailable.";

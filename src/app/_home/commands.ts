@@ -5,7 +5,7 @@ import { currentWeather } from "./weather";
 const commands = [
   {
     name: "weather",
-    description: "Current weather near you (approximate IP location)",
+    description: "Current weather near you",
     run: currentWeather,
   },
 ] as const;

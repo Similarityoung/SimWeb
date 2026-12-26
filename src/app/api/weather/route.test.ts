@@ -89,11 +89,22 @@ test("missing or invalid platform locations cannot be supplied by a client IP he
   assert.equal(upstream.mock.callCount(), 0);
 });
 
-test("only coarse coordinates and two current fields leave the server, and only display data returns", async (t) => {
+test("only coarse coordinates and weather forecast fields leave the server, and only display data returns", async (t) => {
   const upstream = t.mock.method(globalThis, "fetch", async () =>
     Response.json({
       latitude: -23.6,
-      current: { temperature_2m: 21.4, weather_code: 2 },
+      current: { temperature_2m: 21.4, weather_code: 2, is_day: 1 },
+      daily: {
+        time: [
+          "2026-12-26",
+          "2026-12-27",
+          "2026-12-28",
+          "2026-12-29",
+          "2026-12-30",
+        ],
+        temperature_2m_max: [25.2, 26.8, 22.1, 23.4, 24.0],
+        temperature_2m_min: [17.5, 18.0, 16.4, 15.9, 17.2],
+      },
     }),
   );
   const response = await POST(request({ cookie: "session=ignored" }));
@@ -101,6 +112,15 @@ test("only coarse coordinates and two current fields leave the server, and only 
     place: "São Paulo",
     temperatureC: 21.4,
     condition: "Partly cloudy",
+    scene: "partly-cloudy",
+    isDay: true,
+    forecast: [
+      { date: "2026-12-26", highC: 25.2, lowC: 17.5 },
+      { date: "2026-12-27", highC: 26.8, lowC: 18.0 },
+      { date: "2026-12-28", highC: 22.1, lowC: 16.4 },
+      { date: "2026-12-29", highC: 23.4, lowC: 15.9 },
+      { date: "2026-12-30", highC: 24.0, lowC: 17.2 },
+    ],
   });
   assert.equal(response.headers.get("cache-control"), "private, no-store");
   const [input, init] = upstream.mock.calls[0].arguments;
@@ -114,7 +134,10 @@ test("only coarse coordinates and two current fields leave the server, and only 
     [
       ["latitude", "-23.6"],
       ["longitude", "0"],
-      ["current", "temperature_2m,weather_code"],
+      ["current", "temperature_2m,weather_code,is_day"],
+      ["daily", "temperature_2m_max,temperature_2m_min"],
+      ["timezone", "auto"],
+      ["forecast_days", "5"],
     ],
   );
   assert.ok(init);
@@ -125,16 +148,40 @@ test("only coarse coordinates and two current fields leave the server, and only 
 
 test("bad forecasts, network failures and rate limits return no details or retries", async (t) => {
   const upstream = t.mock.method(globalThis, "fetch");
+  const validDaily = {
+    time: [
+      "2026-12-26",
+      "2026-12-27",
+      "2026-12-28",
+      "2026-12-29",
+      "2026-12-30",
+    ],
+    temperature_2m_max: [20, 21, 22, 19, 18],
+    temperature_2m_min: [11, 12, 13, 10, 9],
+  };
   for (const [result, status] of [
     [new Response("private", { status: 429 }), 429],
     [new Response("private", { status: 502 }), 503],
     [new Response("private"), 503],
     [
-      Response.json({ current: { temperature_2m: null, weather_code: 0 } }),
+      Response.json({
+        current: { temperature_2m: null, weather_code: 0, is_day: 1 },
+        daily: validDaily,
+      }),
       503,
     ],
     [
-      Response.json({ current: { temperature_2m: 23, weather_code: 333 } }),
+      Response.json({
+        current: { temperature_2m: 23, weather_code: 333, is_day: 1 },
+        daily: validDaily,
+      }),
+      503,
+    ],
+    [
+      Response.json({
+        current: { temperature_2m: 23, weather_code: 0, is_day: 1 },
+        daily: { ...validDaily, time: validDaily.time.slice(0, 3) },
+      }),
       503,
     ],
     [new Error("private"), 503],
@@ -147,7 +194,7 @@ test("bad forecasts, network failures and rate limits return no details or retri
     assert.equal(response.status, status);
     assert.equal(await response.text(), "");
   }
-  assert.equal(upstream.mock.callCount(), 6);
+  assert.equal(upstream.mock.callCount(), 7);
 });
 
 for (const kind of ["timeout", "cancel"]) {

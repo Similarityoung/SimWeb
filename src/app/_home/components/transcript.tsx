@@ -90,28 +90,26 @@ export function Transcript({
                   {message.text && (
                     <AnswerContent message={message} catalog={catalog} />
                   )}
+                  {message.error ? (
+                    <p role="alert" className="mt-3 text-body text-accent">
+                      {message.error}
+                    </p>
+                  ) : !message.text ? (
+                    <p
+                      data-testid="waiting-indicator"
+                      aria-hidden
+                      className="flex items-center gap-2 font-mono text-code text-muted-foreground"
+                    >
+                      <span>One moment</span>
+                      <span className="waiting-dots">
+                        <span className="waiting-dot" />
+                        <span className="waiting-dot" />
+                        <span className="waiting-dot" />
+                      </span>
+                    </p>
+                  ) : null}
                 </>
               )}
-              {message.error ? (
-                <p role="alert" className="mt-3 text-body text-accent">
-                  {message.error}
-                </p>
-              ) : !message.text ? (
-                <p
-                  data-testid="waiting-indicator"
-                  aria-hidden
-                  className="flex items-center gap-2 font-mono text-code text-muted-foreground"
-                >
-                  <span>
-                    {message.skill ? "Checking weather" : "One moment"}
-                  </span>
-                  <span className="waiting-dots">
-                    <span className="waiting-dot" />
-                    <span className="waiting-dot" />
-                    <span className="waiting-dot" />
-                  </span>
-                </p>
-              ) : null}
             </article>
           ))}
         </div>
