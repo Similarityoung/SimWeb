@@ -62,6 +62,8 @@ export function shortRequest(
 ): AnswerRequest {
   const current = messages.findLast((m) => m.role === "user");
   if (!current?.metadata) throw new Error(answerErrors.invalid);
+  if (current.metadata.question.type === "topic")
+    return { question: current.metadata.question, lastShownReferences: [] };
   const successful = exchanges(
     messages.slice(0, messages.indexOf(current)),
   ).flatMap((m) =>

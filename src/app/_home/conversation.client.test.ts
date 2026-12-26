@@ -88,6 +88,20 @@ test("Chat consumes SDK UI protocol, retains transcript but sends only the bound
     text: answer.text,
   });
   assert.deepEqual(requests[2].lastShownReferences, answer.references);
+  const topic = {
+    question: { type: "topic", topic: "notes" } as const,
+    lastShownReferences: [],
+  };
+  await chat.sendMessage({
+    ...message,
+    metadata: { question: topic.question },
+  });
+  assert.deepEqual(requests[3], topic);
+  assert.equal(
+    answerRequestSchema.safeParse({ ...topic, previous: requests[2].previous })
+      .success,
+    false,
+  );
   assert.ok(!JSON.stringify(requests[2]).includes('"hello"'));
 });
 

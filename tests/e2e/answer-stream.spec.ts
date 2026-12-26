@@ -9,7 +9,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     await page.evaluate(() => {
       window.__answers.manual = true;
     });
-    await page.getByRole("button", { name: /^Notes/ }).click();
+    await page.getByRole("button", { name: /^Projects/ }).click();
     await expect
       .poll(() => page.evaluate(() => window.__answers.pending.length))
       .toBe(1);
@@ -36,7 +36,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
       "data-state",
       "complete",
     );
-    await expect(page.getByTestId("answer").getByRole("link")).toHaveCount(5);
+    await expect(page.getByTestId("answer").getByRole("link")).toHaveCount(4);
     await expect(
       page.getByRole("button", { name: "Send question" }),
     ).toBeEnabled();

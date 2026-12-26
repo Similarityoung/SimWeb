@@ -3,7 +3,6 @@ import { site } from "@/config/site";
 import { projects } from "@/lib/projects/data";
 import type { PublishedArticle } from "@/lib/writing/catalog";
 import { getPublishedArticles } from "@/lib/writing/content.server";
-import { articleExcerpt, rankArticles } from "@/lib/writing/search.server";
 import {
   questionTextOf,
   referenceKey,
@@ -22,15 +21,11 @@ const articleInfo = ({ article }: PublishedArticle) => ({
   date: article.date,
 });
 
-export function selectRecentArticles(
+function selectRecentArticles(
   articles: readonly PublishedArticle[],
   random: () => number = Math.random,
 ): PublishedArticle[] {
-  const sorted = [...articles].sort(
-    (a, b) =>
-      b.article.date.localeCompare(a.article.date) ||
-      a.article.id.localeCompare(b.article.id),
-  );
+  const sorted = [...articles];
   const selected = sorted.splice(0, 3);
   while (selected.length < 5 && sorted.length) {
     selected.push(...sorted.splice(Math.floor(random() * sorted.length), 1));
@@ -108,12 +103,19 @@ export function buildAnswerContext(
   published: readonly PublishedArticle[] = getPublishedArticles(),
   random: () => number = Math.random,
 ) {
+  const indexed = published
+    .filter(({ article }) => article.aiIndex)
+    .sort(
+      (a, b) =>
+        b.article.date.localeCompare(a.article.date) ||
+        a.article.id.localeCompare(b.article.id, "en"),
+    );
   const all = [
     ...projects.map((p) => ({
       ref: { type: "project" as const, id: p.id },
       title: p.title,
     })),
-    ...published.map((p) => ({
+    ...indexed.map((p) => ({
       ref: { type: "article" as const, id: p.article.id },
       title: p.article.title,
     })),
@@ -130,7 +132,7 @@ export function buildAnswerContext(
   const selection =
     topic === "notes" || topic === "thoughts"
       ? selectRecentArticles(
-          published.filter((p) => p.article.kind === topic),
+          indexed.filter((p) => p.article.kind === topic),
           random,
         )
       : [];
@@ -143,54 +145,10 @@ export function buildAnswerContext(
   const followup = !topic
     ? locateTarget(text, request.lastShownReferences, all)
     : { clarify: false };
-  const historyArticles = request.lastShownReferences.flatMap((ref) => {
-    const item =
-      ref.type === "article"
-        ? published.find((p) => p.article.id === ref.id)
-        : undefined;
-    return item ? [item] : [];
-  });
-  const direct =
-    followup.target?.type === "article"
-      ? published.find((p) => p.article.id === followup.target?.id)
-      : undefined;
-  const matches =
-    !topic && !followup.clarify ? rankArticles(text, published) : [];
-  const excerpts = [
-    ...(direct
-      ? [
-          {
-            article: direct,
-            excerpt: articleExcerpt(
-              direct.article.body,
-              request.previous ? `${text} ${request.previous.question}` : text,
-            ),
-          },
-        ]
-      : []),
-    ...matches.filter((p) => p.article.article.id !== direct?.article.id),
-  ].slice(0, 3);
-  const articles = [
-    ...new Map([
-      ...selection.map((p) => [p.article.id, articleInfo(p)] as const),
-      ...historyArticles.map((p) => [p.article.id, articleInfo(p)] as const),
-      ...excerpts.map(
-        (p) =>
-          [
-            p.article.article.id,
-            { ...articleInfo(p.article), excerpt: p.excerpt },
-          ] as const,
-      ),
-    ]).values(),
-  ];
-  const candidates = new Set([
-    ...projects.map((p) => `project:${p.id}`),
-    ...articles.map((p) => `article:${p.id}`),
-  ]);
   return {
-    candidates,
+    candidates: valid,
     fixedReferences,
-    data: {
+    knowledge: {
       profile: {
         name: site.name,
         fullName: site.fullName,
@@ -212,14 +170,18 @@ export function buildAnswerContext(
         role,
         summary,
       })),
-      articles,
+      articles: indexed.map(articleInfo),
+    },
+    data: {
+      mode: request.question.type,
+      topic,
+      text,
       selectedReferences: fixedReferences,
       recentReferences: request.lastShownReferences,
       followup: followup.clarify
         ? "Ask which item the visitor means; do not guess or attach cards."
         : followup.target,
       previous: request.previous,
-      question: text,
     },
     clarify: followup.clarify,
   };

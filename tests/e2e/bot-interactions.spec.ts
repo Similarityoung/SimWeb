@@ -1,9 +1,13 @@
-import { expect, test } from "./answer-fixture";
+import { expect, test, hasIndexedNotes } from "./answer-fixture";
 import { openIdle, svgOf, setRandom } from "./bot-page";
 
 test("reading return welcomes without replaying the completed answer", async ({
   page,
 }) => {
+  test.skip(
+    !hasIndexedNotes,
+    "Reading from an answer requires an indexed note",
+  );
   await setRandom(page, 0);
   await openIdle(page);
   const topic = page.getByRole("button", { name: /^Notes/ });

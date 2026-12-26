@@ -94,7 +94,7 @@ test("theme changes preserve the Bot instance and the active answer", async ({
   const lightFill = await body.evaluate(
     (element) => getComputedStyle(element).fill,
   );
-  await page.getByRole("button", { name: /^Notes/ }).click();
+  await page.getByRole("button", { name: /^Projects/ }).click();
   await expect(page.getByTestId("answer")).toHaveAttribute(
     "data-state",
     "streaming",
