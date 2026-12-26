@@ -40,7 +40,19 @@ test("slash menu completes before submitting and never asks the model", async ({
   await expect(page.getByTestId("exchange")).toHaveCount(0);
   expect(calls).toBe(0);
   await input.press("Enter");
-  await expect(page.getByTestId("exchange")).toContainText(result);
+  await expect(
+    page.getByRole("heading", { level: 2, name: "Skill /weather" }),
+  ).toBeVisible();
+  const card = page.getByRole("article", {
+    name: "Current weather near Lisbon",
+  });
+  await expect(
+    card.getByRole("heading", { level: 3, name: "Near Lisbon" }),
+  ).toBeVisible();
+  await expect(card.getByText("16.5 °C")).toBeVisible();
+  await expect(card.getByText("Clear sky")).toBeVisible();
+  await expect(card.getByText(/Approximate IP location/)).toBeVisible();
+  await expect(page.getByTestId("answer")).toHaveCount(0);
   await expect(page.getByRole("main").getByRole("status")).toHaveText(result);
   await expect(page.getByRole("link", { name: /Open-Meteo/ })).toHaveAttribute(
     "href",
@@ -61,6 +73,42 @@ test("slash menu completes before submitting and never asks the model", async ({
       window.__answers.tokens.length,
     ]),
   ).toEqual([0, 0, 0]);
+});
+
+test("Tab completes the selected command once and otherwise navigates normally", async ({
+  page,
+}) => {
+  let requests = 0;
+  await page.route("**/api/weather", (route) => {
+    requests++;
+    return route.fulfill({ json: weather });
+  });
+  await page.goto("/");
+  const input = page.getByRole("combobox", { name: "Ask a question" });
+  const send = page.getByRole("button", { name: "Send question" });
+  await input.fill("/w");
+  await input.press("ArrowDown");
+  await input.press("Tab");
+  await expect(input).toHaveValue("/weather");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByTestId("exchange")).toHaveCount(0);
+  expect(requests).toBe(0);
+  await input.press("Tab");
+  await expect(send).toBeFocused();
+  await send.press("Enter");
+  await expect(page.getByRole("main").getByRole("status")).toHaveText(result);
+  expect(requests).toBe(1);
+  await input.fill("/");
+  await expect(input).toHaveAccessibleDescription(/Tab to complete/);
+  await input.press("Shift+Tab");
+  await expect(input).not.toBeFocused();
+  await expect(input).toHaveValue("/");
+  await input.focus();
+  await input.press("Escape");
+  await input.press("Tab");
+  await expect(send).toBeFocused();
+  await expect(input).toHaveValue("/");
 });
 
 test("pointer completion preserves arguments, caret and unknown drafts", async ({
@@ -131,7 +179,12 @@ test("weather stays out of short history and last shown references", async ({
   for (const count of [1, 2]) {
     await input.fill("/weather");
     await page.getByRole("button", { name: "Send question" }).click();
-    await expect(page.getByTestId("exchange").nth(count)).toContainText(result);
+    await expect(
+      page
+        .getByTestId("exchange")
+        .nth(count)
+        .getByRole("article", { name: "Current weather near Lisbon" }),
+    ).toBeVisible();
   }
   await input.fill("第二篇");
   await input.press("Enter");
@@ -142,8 +195,8 @@ test("weather stays out of short history and last shown references", async ({
     page.getByTestId("exchange").getByRole("heading", { level: 2 }),
   ).toHaveText([
     "What have you been learning?",
-    "/weather",
-    "/weather",
+    "Skill /weather",
+    "Skill /weather",
     "第二篇",
   ]);
   const requests = await page.evaluate(() => window.__answers.requests);
@@ -177,6 +230,10 @@ test("weather failures stay local and are not retried", async ({ page }) => {
       page.getByTestId("exchange").last().getByRole("alert"),
     ).toHaveText(expected);
   }
+  await expect(
+    page.getByRole("heading", { name: "Skill /weather" }),
+  ).toHaveCount(5);
+  await expect(page.getByRole("link", { name: "Open-Meteo" })).toHaveCount(0);
   expect(calls).toBe(5);
   await expect(page.getByTestId("exchange")).toHaveCount(5);
   expect(await page.evaluate(() => window.__answers.accessRequests)).toBe(0);
@@ -207,6 +264,12 @@ test("weather remains pending across navigation and clear aborts and discards la
   await input.fill("/weather");
   await input.press("Enter");
   await expect(page.getByTestId("waiting-indicator")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Skill /weather" }),
+  ).toBeVisible();
+  await expect(page.getByRole("main").getByRole("status")).toHaveText(
+    "Checking weather…",
+  );
   await input.fill("draft");
   await expect(
     page.getByRole("button", { name: "Send question" }),

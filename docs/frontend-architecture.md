@@ -125,7 +125,7 @@ Projects 目录由 `ProjectDirectory` 用单列列表装配 `ProjectCard` 的 `d
 
 #### 斜杠命令与天气入口
 
-`_home/commands.ts` 定义静态命令表和解析规则；Composer 依据原始选区给出补全，提交时单独精确匹配。`use-skills.ts` 在根 Provider 中仅保存展示记录，按提交时已有的 AI 轮数插入视图；共用忙碌状态，清空取消并丢弃迟到结果。命令和结果不进入 Chat、`Question`、握手或短历史。
+`_home/commands.ts` 定义静态命令表和解析规则；Composer 依据原始选区给出补全，提交时单独精确匹配。`use-skills.ts` 在根 Provider 中仅保存展示记录，按提交时已有的 AI 轮数插入视图；共用忙碌状态，清空取消并丢弃迟到结果。`weather.ts` 从一次校验后的响应生成卡片数据和读屏播报文本，`components/weather-card.tsx` 展示技能调用和天气卡片。命令和结果不进入 Chat、`Question`、握手或短历史。
 
 同源空 `POST /api/weather` 仅在 Vercel 生产 HTTPS 入口、具有平台标记且入口已核验时读取 [Geo 头](https://vercel.com/docs/headers/request-headers)。仅将取整至 0.1° 的经纬度发送至 [Open-Meteo](https://open-meteo.com/en/docs)，请求当前温度和天气码；服务端 3 秒、浏览器 6 秒超时，联动取消。仅返回地名、摄氏温度与天气描述；422 无定位、429 限流、503 不可用，响应不缓存，不记录位置或原始异常。免费服务仅用于非商业用途，结果旁按[许可](https://open-meteo.com/en/licence)展示数据来源及 CC BY 4.0 链接。
 

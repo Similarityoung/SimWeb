@@ -5,6 +5,7 @@ const weather = z.object({
   temperatureC: z.number(),
   condition: z.string().trim().min(1).max(80),
 });
+export type Weather = z.infer<typeof weather>;
 const unavailable = "Weather is temporarily unavailable.";
 const TIMEOUT_MS = 6000;
 
@@ -21,10 +22,12 @@ export async function currentWeather(signal: AbortSignal) {
     if (response.status === 422)
       return { error: "Couldn't estimate your location from your IP." };
     if (!response.ok) return { error: unavailable };
-    const { place, temperatureC, condition } = weather.parse(
-      await response.json(),
-    );
-    return { text: `Near ${place} · ${temperatureC} °C · ${condition}` };
+    const forecast = weather.parse(await response.json());
+    const { place, temperatureC, condition } = forecast;
+    return {
+      forecast,
+      text: `Near ${place} · ${temperatureC} °C · ${condition}`,
+    };
   } catch {
     return { error: unavailable };
   }

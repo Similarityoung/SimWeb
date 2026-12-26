@@ -22,6 +22,7 @@ export function Composer({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const caret = useRef<number | null>(null);
+  const dismissedAt = useRef<number | null>(null);
   const composing = useRef(false);
   const compositionEndedAt = useRef<number | null>(null);
   const [selection, setSelection] = useState<[number, number]>();
@@ -42,6 +43,7 @@ export function Composer({
 
   function suggest(field: HTMLInputElement) {
     if (composing.current) return;
+    dismissedAt.current = null;
     setSelection([field.selectionStart!, field.selectionEnd!]);
     setIndex(0);
   }
@@ -80,8 +82,17 @@ export function Composer({
       return;
     }
     if (!selected) return;
-    if (key === "Escape") setSelection(undefined);
-    else if (key === "Enter") complete(selected);
+    const plainTab =
+      key === "Tab" &&
+      !event.shiftKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey;
+    if (key === "Escape") {
+      // React can emit select on Escape keyup after focus returns to the input.
+      dismissedAt.current = event.currentTarget.selectionStart;
+      setSelection(undefined);
+    } else if (key === "Enter" || plainTab) complete(selected);
     else if (key === "ArrowUp" || key === "ArrowDown") {
       const step = key === "ArrowUp" ? -1 : 1;
       setIndex((index + step + options.length) % options.length);
@@ -118,14 +129,19 @@ export function Composer({
         aria-activedescendant={
           selected ? `command-${selected.name}` : undefined
         }
-        aria-describedby={error ? "command-error" : undefined}
+        aria-describedby={
+          selected ? "command-hint" : error ? "command-error" : undefined
+        }
         value={value}
         onChange={(event) => {
           setInvalid(false);
           suggest(event.currentTarget);
           onChange(event.target.value);
         }}
-        onSelect={(event) => suggest(event.currentTarget)}
+        onSelect={({ currentTarget }) => {
+          if (currentTarget.selectionStart !== dismissedAt.current)
+            suggest(currentTarget);
+        }}
         onFocus={(event) => suggest(event.currentTarget)}
         onBlur={() => setSelection(undefined)}
         maxLength={MAX_QUESTION_LENGTH}
@@ -154,6 +170,11 @@ export function Composer({
       >
         <ArrowUp className="size-5" strokeWidth={1.7} />
       </Button>
+      {selected && (
+        <span id="command-hint" className="sr-only">
+          Press Enter or Tab to complete. Escape closes the menu.
+        </span>
+      )}
       {selected ? (
         <ul
           id="commands"
@@ -176,6 +197,14 @@ export function Composer({
               <span className="text-muted-foreground">
                 {option.description}
               </span>
+              {i === index && (
+                <kbd
+                  aria-hidden
+                  className="ml-auto hidden font-mono text-code text-muted-foreground sm:block"
+                >
+                  Tab
+                </kbd>
+              )}
             </li>
           ))}
         </ul>

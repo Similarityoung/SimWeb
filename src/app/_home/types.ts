@@ -1,6 +1,7 @@
 import type { Answer } from "@/lib/answer/contract";
 import type { Project } from "@/lib/projects/types";
 import type { ArticleSummary } from "@/lib/writing/types";
+import type { Weather } from "./weather";
 
 export type { TopicId, Question } from "@/lib/answer/contract";
 export type PublicCatalog = {
@@ -16,6 +17,7 @@ type Exchange = {
 };
 export type SkillMessage = Exchange & {
   skill: "weather";
+  forecast?: Weather;
   after: number;
   answer?: never;
 };
