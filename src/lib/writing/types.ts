@@ -2,6 +2,7 @@ export type WritingKind = "notes" | "thoughts";
 
 export type ArticleSummary = {
   id: string;
+  aiIndex: boolean;
   kind: WritingKind;
   slug: string;
   title: string;

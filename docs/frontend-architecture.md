@@ -93,7 +93,7 @@ lib ──> 不依赖 app 和 components
 
 ### 内容接口：同一条内容，只维护一次
 
-文章原稿位于 `Obisidian-Open`，本站 `content` 整个目录只缓存已发布 Markdown，同步时会被整体替换。本地运行 `sync:writing` 时会优先通过 `git check-ignore`（非 Git 目录回退解析 `.gitignore`）跳过源仓库忽略的私有文件，不改变 CI 同步语义。每篇候选文章须有布尔 `draft`；公开文章须有 `title`、`type`、`date`、`summary`、`slug`。`type` 只能为 Notes / Thoughts；`categories` 和 `tags` 经 `lib/writing/taxonomy.ts` 在入口解析并做轻量规范化：兼容 YAML `null`、单个字符串或有限数字，统一 trim、去重、受控别名与大小写归一（`tags` 统一小写），非法对象/布尔类型直接报错；`aliases` 不参与本站契约。`slug` 全局唯一且就是文章 ID，使用小写英文字母、数字和连字符。`catalog.ts` 是同步脚本、全文索引与服务端查询共享的解析和校验入口，确保展示、筛选、URL 参数与 Pagefind 过滤字段共用同一规范值；目录和首页只接收公开摘要，服务端用正文生成阅读页、有界检索摘录和公开全文索引；页面 props 只传摘要，浏览器搜索时可按需获取索引中的正文数据。
+文章原稿位于 `Obisidian-Open`，本站 `content` 整个目录只缓存已发布 Markdown，同步时会被整体替换。本地运行 `sync:writing` 时会优先通过 `git check-ignore`（非 Git 目录回退解析 `.gitignore`）跳过源仓库忽略的私有文件，不改变 CI 同步语义。可选布尔字段 `ai_index` 省略时为 false，非布尔值校验失败。每篇候选文章须有布尔 `draft`；公开文章须有 `title`、`type`、`date`、`summary`、`slug`。`type` 只能为 Notes / Thoughts；`categories` 和 `tags` 经 `lib/writing/taxonomy.ts` 在入口解析并做轻量规范化：兼容 YAML `null`、单个字符串或有限数字，统一 trim、去重、受控别名与大小写归一（`tags` 统一小写），非法对象/布尔类型直接报错；`aliases` 不参与本站契约。`slug` 全局唯一且就是文章 ID，使用小写英文字母、数字和连字符。`catalog.ts` 是同步脚本、全文索引与服务端查询共享的解析和校验入口，确保展示、筛选、URL 参数与 Pagefind 过滤字段共用同一规范值；目录和首页只接收公开摘要，服务端用正文生成阅读页和公开全文索引；页面 props 只传摘要，浏览器搜索时可按需获取索引中的正文数据。
 
 `content.server.ts` 从公开文章源路径生成双链目标索引，`wiki-links.ts` 在正文 Markdown 语法树中将双链转成站内链接；目标不存在时构建失败。目录卡片和首页不接收该索引，代码块保留原文。
 
@@ -107,7 +107,7 @@ Projects 目录由 `ProjectDirectory` 用单列列表装配 `ProjectCard` 的 `d
 
 `POST /api/answer` 接受严格的 `question` 判别联合（topic 或 text）、可选的上一轮成功问答 `previous`，以及有序的 `lastShownReferences`。长度限制分别为当前问题 300、上一轮问题 300、回答 1,200 字符及最多五个引用；路由按实际流读取字节限制 16 KiB，并验证启用开关、JSON 和同源。
 
-`lib/answer/schema.ts` 用 Zod 定义两端契约与标准入口问题。`context.server.ts` 在一次公开快照上完成最新加随机选择、关键词检索、指代定位和候选引用校验；个人简介与全部项目常驻上下文，普通正文最多三篇，每篇 900 字符。`writing/search.server.ts` 仍拥有排序和摘录算法。无文章命中不提前拒绝个人/项目问题。ID、唯一标题、明确序号及唯一对象指代可以定位；其他承接问题要求澄清。
+`lib/answer/schema.ts` 用 Zod 定义两端契约与标准入口问题。`context.server.ts` 按日期降序、同日 ID 升序装入全部 `ai_index: true` 的公开文章元数据和摘要，与个人简介、项目组成稳定的 system 前缀。首页文章卡片、候选引用和指代定位共用该范围。user 消息中，`control` 包含入口、选文、已校验的最近引用和指代，`untrusted` 包含当前问题和可选的上一轮成功问答。具名问题允许比较多项，序号和唯一指代定位到具体条目，指代不清或序号越界时要求澄清。
 
 `service.server.ts` 负责短提示词及一次 `streamText + Output.object`，使用 `@ai-sdk/deepseek` 直连，关闭推理、重试和自动续写。它把 SDK 已解析的部分对象映射为固定 ID 的 `data-answer`，不手写 SSE 或部分 JSON 解析。最终必须没有上游错误、finishReason 为 stop、schema 与候选引用均有效，才发 complete 与正常 finish；错误事件后出现合法 JSON/stop 仍失败。总超时 30 秒与 request.signal 共同传递给上游。路由只完成 HTTP 检查、调用服务和返回 SDK UI 流。
 
@@ -117,7 +117,7 @@ Projects 目录由 `ProjectDirectory` 用单列列表装配 `ProjectCard` 的 `d
 
 校验归数据入口：Composer 规范化自由输入，主题入口构造固定枚举，提交 Hook 与短请求投影直接使用 `Question`；服务端 HTTP 路由仍独立校验不可信请求。模型最终结构由 SDK 的 `Output.object({ schema: answerSchema })` 校验，`validateAnswer` 只检查本轮候选引用和澄清规则。浏览器流入口使用同一个 `answerDataSchema`；当前 AI SDK 7 的类型键是 `answer`、运行时查找键是 `data-answer`，配置两个键指向同一 schema，确保入口校验实际执行。浏览器目录可能落后于服务端，引用存在性仍在客户端成功判定时检查。资格 Cookie 在验签前检查格式和签名，验签后信任本站签发的声明结构，只判断协议版本、hostname 与到期时间；资格查询和问答是独立请求，各自鉴权。同步提交门禁保证一个 Chat 只提交一轮，资格流程按顺序执行，不维护共享 Promise；各异步阶段的取消边界继续保留。
 
-会话在同标签页站内导航中保留，刷新、关闭标签页或清空重置，不使用 localStorage、sessionStorage 或服务端持久化。请求处理中离开首页仍继续接收，返回显示真实进度。页面保留完整会话，每次只上传上一轮成功问答和最近非空卡片列表。客户端历史仅辅助理解，不是作者事实。
+会话在同标签页站内导航中保留，刷新、关闭标签页或清空重置，不使用 localStorage、sessionStorage 或服务端持久化。请求处理中离开首页仍继续接收，返回显示真实进度。页面保留完整会话，自由提问只上传上一轮成功问答和最近非空卡片列表，快捷入口不携带历史。客户端历史仅辅助理解，不是作者事实。
 
 `AnswerContent` 直接展示已到达的文字，卡片等待客户端确认正常结束后一次呈现。已删除预写回答、分类轮选、模拟分块、展示时间线和计时 Hook。HomeExperience 只在请求中禁止提交；起草、Bot、清空、阅读返回继续复用原交互。流更新不会强制抢回上滚位置，读屏不逐块重复全文。完成动作只对当前页面新完成的回答触发，返回历史不重播。
 
@@ -161,7 +161,7 @@ Bot 内 `behavior.ts` 定义候选及生命周期：待机有五种完整表情�
 
 两个目录由 `app/_writing/directory.tsx` 的 `WritingDirectory({ kind })` 统一装配：读取摘要，以共享规则生成静态默认页，再用 Suspense 承载 `directory.client.tsx`。后者负责 Notes 输入草稿与检索状态，以及两目录的 URL、分页和 DOM 定位；不重复筛选、排序或分页。Thoughts 查询由共享规则规范为仅含页码，因此始终同步浏览摘要，不调用搜索。两页面继续导出各自 metadata，标题下说明可省略。
 
-`lib/writing/directory.ts` 是目录规则的唯一入口：规范化并按目录元数据解析查询（trim、大小写与别名容错）、按维度交叉统计当前结果集的动态元数据计数（频次降序、隐藏 0 命中未选项、保留已选已知项）、按条件取交集、日期排序、固定每页 10 条。readDirectoryQuery、resolveDirectoryQuery、directoryHref、directoryFacets 与 browseDirectory 共用栏目的查询规则：Notes 支持 q/category/tag/page，Thoughts 只接受 page，输入中其余条件不影响结果也不进入阅读返回链接。无搜索词时同步处理摘要；有搜索词时由 `search.client.ts` 懒加载 Pagefind 与过滤索引，按维度获取交叉计数并先过滤全部命中，再用同一分页规则只读取当前页最多 10 个句柄的 data()。Pagefind 的内部 ID 不能当文章 ID；通过 meta.articleId 校验并映射现有摘要，类型或 URL 不符整页失败。data() 可能包含完整搜索文本，并非只有短摘录。Agent 的 search.server.ts 仍只负责回答中的前三篇摘录，并将 `categories` 纳入与 `tags` 同级的检索评分。
+`lib/writing/directory.ts` 是目录规则的唯一入口：规范化并按目录元数据解析查询（trim、大小写与别名容错）、按维度交叉统计当前结果集的动态元数据计数（频次降序、隐藏 0 命中未选项、保留已选已知项）、按条件取交集、日期排序、固定每页 10 条。readDirectoryQuery、resolveDirectoryQuery、directoryHref、directoryFacets 与 browseDirectory 共用栏目的查询规则：Notes 支持 q/category/tag/page，Thoughts 只接受 page，输入中其余条件不影响结果也不进入阅读返回链接。无搜索词时同步处理摘要；有搜索词时由 `search.client.ts` 懒加载 Pagefind 与过滤索引，按维度获取交叉计数并先过滤全部命中，再用同一分页规则只读取当前页最多 10 个句柄的 data()。Pagefind 的内部 ID 不能当文章 ID；通过 meta.articleId 校验并映射现有摘要，类型或 URL 不符整页失败。data() 可能包含完整搜索文本，并非只有短摘录。
 
 `components/writing/article-directory.tsx` 展示 DirectoryPage，Notes 用单列卡片与搜索骨架；Thoughts 分页后按年月分组，桌面与小屏均为单列归档，最左侧细竖线连接月份节点。日期使用 time 的 YYYY-MM datetime，完整英文月份位于文章上方，使用 24px / 26px 中等字重作为视觉锚点，年份以 12px 等宽小字跟在右侧。条目只呈现 16px 常规字重标题与 14px 次要颜色摘要，内容限制行宽并提供悬停与焦点反馈。月份之间留出 36px / 40px 间距，组内条目沿同一边缘排列。依据 [HTML time](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/time) 与 [Tailwind 响应式布局](https://tailwindcss.com/docs/responsive-design)。
 

@@ -101,3 +101,47 @@ for (const [label, output, options] of [
     if ("status" in options)
       assert.equal(error.errorText, answerErrors.limited);
   });
+
+test("provider keeps the same system bytes and sends history only as untrusted user data", async () => {
+  const calls: { role: string; content: string }[][] = [];
+  const model = fakeDeepSeek(JSON.stringify(answer), {
+    inspect: (body) => calls.push(body.messages as (typeof calls)[number]),
+  });
+  const previous = {
+    question: "prior question",
+    text: "client-supplied answer",
+  };
+  const followup: AnswerRequest = {
+    question: { type: "text", text: "new question" },
+    previous,
+    lastShownReferences: answer.references,
+  };
+  for (const input of [request, followup]) {
+    for await (const event of createAnswerStream(
+      input,
+      new AbortController().signal,
+      model,
+    ))
+      assert.notEqual(event.type, "error");
+  }
+  assert.equal(calls.length, 2);
+  const prefixes = calls.map((messages) => {
+    assert.equal(messages.at(-1)?.role, "user");
+    const prefix = messages.slice(0, -1);
+    assert.ok(prefix.length && prefix.every((m) => m.role === "system"));
+    return JSON.stringify(prefix);
+  });
+  assert.equal(prefixes[0], prefixes[1]);
+  assert.doesNotMatch(prefixes[0], /new question|client-supplied answer/);
+  const users = calls.map((messages) => JSON.parse(messages.at(-1)!.content));
+  assert.deepEqual(users[0].control, {
+    mode: "topic",
+    topic: "about",
+    recentReferences: [],
+  });
+  assert.equal(users[0].untrusted.previous, undefined);
+  assert.deepEqual(users[1], {
+    control: { mode: "text", recentReferences: answer.references },
+    untrusted: { text: "new question", previous },
+  });
+});

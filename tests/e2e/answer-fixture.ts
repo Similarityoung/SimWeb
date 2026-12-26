@@ -24,7 +24,9 @@ declare global {
     };
   }
 }
-const published = readPublishedArticles("content").map((p) => p.article);
+const published = readPublishedArticles("content")
+  .map((p) => p.article)
+  .filter((a) => a.aiIndex);
 async function frames(answer: Answer) {
   return (
     await createUIMessageStreamResponse({

@@ -58,16 +58,23 @@ export const answerSchema = z
     (answer) => answer.kind !== "unmatched" || answer.references.length === 0,
     "Unmatched answers cannot have references",
   );
-export const answerRequestSchema = z.strictObject({
-  question: questionSchema,
-  previous: z
-    .strictObject({
-      question: questionText,
-      text: z.string().trim().min(1).max(MAX_ANSWER_LENGTH),
-    })
-    .optional(),
-  lastShownReferences: referencesSchema,
-});
+export const answerRequestSchema = z
+  .strictObject({
+    question: questionSchema,
+    previous: z
+      .strictObject({
+        question: questionText,
+        text: z.string().trim().min(1).max(MAX_ANSWER_LENGTH),
+      })
+      .optional(),
+    lastShownReferences: referencesSchema,
+  })
+  .refine(
+    ({ question, previous, lastShownReferences }) =>
+      question.type === "text" ||
+      (!previous && lastShownReferences.length === 0),
+    "Topic requests cannot include history",
+  );
 export const answerDataSchema = z.discriminatedUnion("status", [
   z.strictObject({
     status: z.literal("streaming"),
