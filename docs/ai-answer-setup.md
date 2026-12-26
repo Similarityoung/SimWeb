@@ -19,7 +19,11 @@
 - `www.simi.host` 经 Cloudflare 代理：`URI 路径` 等于 `/api/answer`，按 IP 计数，10 秒允许一次，超出阻止 10 秒。
 - `sim-web.vercel.app` 直达 Vercel：`Request Path` 等于 `/api/answer` 且 `Method` 等于 `POST`，按 IP 固定窗口 10 分钟允许六次，超出返回 429。
 
-所有快捷入口现在也消耗模型额度。上线前核验连续追问在上述规则下的实际行为、两处 WAF 命中、DeepSeek 余额及费用上限；共享 IP 可能共用额度，限流不等于每日总费用上限。线上启用和规则修改不由本地实现自动执行。
+### 问答与天气共享限流（上线目标，未核验）
+
+[Vercel Hobby 每项目仅允许一条 WAF 限流规则](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting)。在同一条规则中用 OR 连接两个精确匹配条件组：`POST /api/answer` 或 `POST /api/weather`，排除 `/api/answer/access`。仅以访客 IP 为计数键，两条路径共用一个固定窗口和一个限额，超限返回 429。计数按区域维护，不跨区汇总；同一 IP 跨区的总请求数可能高于单区限额。Cloudflare 侧计数不与 Vercel 合并。
+
+**建议（待 Owner 确认）：每个区域内每 IP 每 10 分钟合计 6 次。** 沿用历史问答阈值，可容纳一次提问、数次追问和天气查询，同时不提高单区内全部请求都用于付费问答时的上限。主题快捷入口也消耗模型额度，天气只消耗共享请求额度，不调用模型。同一出口 IP 的访客也会共用额度。上线前核验连续追问体验、DeepSeek 余额及费用上限，限流不等于每日总费用上限。线上启用和规则修改不由本地实现自动执行。
 
 ## 验证
 
@@ -39,9 +43,13 @@
 
 签名 Cookie 是可转移的 bearer 凭据：持有人可在有效期内复制并使用，服务端无状态设计不能即时撤销或实现精确可扣减次数额度。Cookie 不是用户身份或一人一份的配额；滥用仍依赖 `/api/answer` 上的边缘限流和模型供应商控制。通用网络/模型错误不自动重试；只有明确资格缺失时才执行握手，不会重发问答或追加消息。
 
-本地 E2E 先用 `NEXT_PUBLIC_TURNSTILE_SITE_KEY=1x00000000000000000000AA npm run build` 构建，再运行 `npm run test:e2e`。测试 fixture 控制 challenge 与模型流，模块测试也使用受控 Siteverify 响应，不需要生产密钥、不产生 DeepSeek 费用。需要真实测试 widget 时，使用官方测试站点密钥及对应测试 secret；测试响应的固定 hostname/action 不能用于生产，也不能因此放宽生产校验。官方依据：[客户端渲染](https://developers.cloudflare.com/turnstile/get-started/client-side-rendering/)、[服务端验证](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/)（token 300 秒且单次使用）、[测试密钥](https://developers.cloudflare.com/turnstile/troubleshooting/testing/)、[Turnstile Free](https://developers.cloudflare.com/turnstile/plans/)；Vercel [WAF 限流](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting) 在 Hobby 可用，但计数按区域追踪、允许请求按量收费。
+本地 E2E 先用 `NEXT_PUBLIC_TURNSTILE_SITE_KEY=1x00000000000000000000AA npm run build` 构建，再运行 `npm run test:e2e`。测试 fixture 控制 challenge 与模型流，模块测试也使用受控 Siteverify 响应，不需要生产密钥、不产生 DeepSeek 费用。需要真实测试 widget 时，使用官方测试站点密钥及对应测试 secret；测试响应的固定 hostname/action 不能用于生产，也不能因此放宽生产校验。官方依据：[客户端渲染](https://developers.cloudflare.com/turnstile/get-started/client-side-rendering/)、[服务端验证](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/)（token 300 秒且单次使用）、[测试密钥](https://developers.cloudflare.com/turnstile/troubleshooting/testing/)、[Turnstile Free](https://developers.cloudflare.com/turnstile/plans/)。Vercel Hobby 的共享限流要求见[线上入口](#线上入口)。
 
-部署检查（尚未在线核验或变更）：逐一检查 `www.simi.host` Cloudflare 与 `sim-web.vercel.app` Vercel 上实际 `/api/answer` WAF 条件、计数方式、窗口及动作。历史记录的 Cloudflare 每 IP 十秒一次和 Vercel 十分钟六次不是已核验现状；确认首次验证握手（`/api/answer/access`）不会被错误纳入 answer 规则，且有效 Cookie 的连续问答仍受限流。不要将公开可达的握手路由列为模型调用依据；`/api/answer` 无有效资格始终拒绝。记录两入口验收结果后再发布生产变更。
+部署检查（尚未在线核验或变更）：
+
+- 逐一核验 `www.simi.host`（Cloudflare）与 `sim-web.vercel.app`（直连）及直连回源路径的 WAF 命中和访客 IP 归属，不把代理出口当作访客。历史记录不代表线上现状。
+- 在同一区域、同一访客 IP 和同一固定窗口内交替请求问答与天气，确认两者合计达到限额后，任一路径的下一次请求均由同一条 Vercel 规则返回 429。确认首次握手不计数，有效 Cookie 不豁免限流。
+- `/api/answer` 无有效资格始终拒绝，不能以握手路由可达作为模型调用依据。记录两入口验收结果；[天气入口](frontend-architecture.md#斜杠命令与天气入口)未通过核验时保持关闭。
 
 性能测量边界：分别记录用户点击、资格查询、必要时 challenge 完成、握手结束、问答请求发出、首个流数据到达和首字显示。首次请求的验证时间与之后的模型首段等待分开统计；本地受控 fixture 仅验证事件顺序和重复调用，不代表线上性能 SLA，也不能用于声称模型延迟改善。
 
