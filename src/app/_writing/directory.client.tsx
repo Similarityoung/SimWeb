@@ -127,6 +127,11 @@ export function DirectoryClient({
     commit({ ...latest, q: text, page: 1 }, "replace");
   }
 
+  function clearSearch() {
+    composing.current = false;
+    commit({ ...readLocationQuery(), q: "", page: 1 }, "push");
+  }
+
   function schedule(text: string) {
     cancelInput();
     if (!composing.current) {
@@ -155,6 +160,7 @@ export function DirectoryClient({
       timer.current = null;
       queuedFilter.current = null;
       composing.current = false;
+      pageTop.current = false;
       generation.current += 1;
       const next = resolveDirectoryQuery(
         kind,
@@ -256,6 +262,10 @@ export function DirectoryClient({
           restore.current = null;
         }
       } else if (pageTop.current) {
+        // A11Y-01, VIS-05: keep keyboard focus with the newly visible results.
+        resultsElement.current
+          ?.querySelector<HTMLAnchorElement>("article a")
+          ?.focus({ preventScroll: true });
         resultsElement.current?.scrollIntoView({
           block: "start",
           behavior: "instant",
@@ -290,10 +300,7 @@ export function DirectoryClient({
             event.preventDefault();
             if (!composing.current) submitText(draft);
           }}
-          onClear={() => {
-            composing.current = false;
-            submitText("");
-          }}
+          onClear={clearSearch}
           onCompositionStart={() => {
             composing.current = true;
             cancelInput();
@@ -323,8 +330,7 @@ export function DirectoryClient({
           query={query}
           onClear={(field) => {
             if (field === "q") {
-              composing.current = false;
-              submitText("");
+              clearSearch();
             } else if (field) {
               selectFilter(field);
             } else {

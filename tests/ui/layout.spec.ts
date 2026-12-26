@@ -22,6 +22,30 @@ for (const path of [
   });
 }
 
+test("long unknown filters fit the sidebar and the open mobile menu", async ({
+  page,
+}) => {
+  const value = "ArchivedCategoryWithALongUnbrokenNameThatNeedsToWrap";
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`/notes?category=${value}`);
+  const hint = page.getByText(/No articles in/);
+  await expect(hint).toBeVisible();
+  expect
+    .soft(await hint.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    .toBe(true);
+
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.getByRole("combobox", { name: "Categories" }).click();
+  const menu = page.getByRole("listbox");
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  const selected = menu.getByRole("option", { name: new RegExp(value) });
+  expect(
+    await selected.evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true);
+  await menu.getByRole("option", { name: /^All/ }).click();
+  await expect(page).toHaveURL("/notes");
+});
+
 test("article code blocks stay inside the viewport at 320px", async ({
   page,
 }) => {

@@ -63,6 +63,34 @@ for (const path of [
   });
 }
 
+test("blank table corners are not announced as unnamed column headers", async ({
+  page,
+}) => {
+  await page.goto("/notes/generative-software-engineering-agent-native");
+  const comparison = page.getByRole("table").filter({ hasText: "Ralph Loop" });
+  await expect(comparison.getByRole("columnheader")).toHaveText([
+    "Ralph Loop",
+    "/goal",
+  ]);
+});
+
+test("article checklist items expose their task text as the checkbox name", async ({
+  page,
+}) => {
+  await page.goto("/notes/pixiu-mcp-authorization-design");
+  const tasks = page
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("checkbox") });
+  await expect(tasks.first()).toBeVisible();
+  for (const task of await tasks.all()) {
+    const checkbox = task.getByRole("checkbox");
+    await expect(checkbox).toBeDisabled();
+    await expect(checkbox).toHaveAccessibleName(
+      (await task.innerText()).trim(),
+    );
+  }
+});
+
 test("skip link stays fixed over the header when focused", async ({ page }) => {
   await page.goto("/");
   const headerTopBefore = await page
