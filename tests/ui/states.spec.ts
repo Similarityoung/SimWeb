@@ -41,7 +41,7 @@ test("conversation exposes empty, loading, streaming, complete, and error states
   await page.evaluate(() => {
     window.__answers.failNext = 502;
   });
-  await page.getByRole("textbox", { name: "Ask a question" }).fill("Again");
+  await page.getByRole("combobox", { name: "Ask a question" }).fill("Again");
   await page.getByRole("button", { name: "Send question" }).click();
   await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
 });

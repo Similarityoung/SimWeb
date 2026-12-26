@@ -21,7 +21,7 @@ for (const density of [1, 2] as const) {
         ),
       ).toBe(ringWidth);
 
-      const textbox = page.getByRole("textbox", { name: "Ask a question" });
+      const textbox = page.getByRole("combobox", { name: "Ask a question" });
       const form = page.locator("form");
       const beforeFocus = await form.evaluate((element) => {
         const style = getComputedStyle(element);

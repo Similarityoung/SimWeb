@@ -16,7 +16,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     await page.evaluate(() => window.__answers.advance());
     await expect(page.getByTestId("streaming-text")).toHaveText("Hello! H");
     await expect(page.getByTestId("answer").getByRole("link")).toHaveCount(0);
-    await page.getByRole("textbox").fill("Next question");
+    await page.getByRole("combobox").fill("Next question");
     await expect(
       page.getByRole("button", { name: "Send question" }),
     ).toBeDisabled();
@@ -183,7 +183,7 @@ test("topic and free-text submissions use one Turnstile token per access handsha
     "data-state",
     "complete",
   );
-  await page.getByRole("textbox").fill("再介绍一下");
+  await page.getByRole("combobox").fill("再介绍一下");
   await page.getByRole("button", { name: "Send question" }).click();
   await expect(page.getByTestId("answer").last()).toHaveAttribute(
     "data-state",

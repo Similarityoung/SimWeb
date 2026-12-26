@@ -1,0 +1,48 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`weather card fits its conversation and exposes named fields in ${colorScheme} mode`, async ({
+    page,
+    isMobile,
+  }) => {
+    if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    const place = isMobile
+      ? "Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch"
+      : "Lisbon";
+    await page.route("**/api/weather", (route) =>
+      route.fulfill({
+        json: {
+          place,
+          temperatureC: -12.5,
+          condition: "Thunderstorm with heavy hail",
+        },
+      }),
+    );
+    await page.goto("/");
+    await expect(page.locator("html")).toContainClass(colorScheme);
+    const input = page.getByRole("combobox", { name: "Ask a question" });
+    await input.fill("/weather");
+    await input.press("Enter");
+    const card = page.getByRole("article", {
+      name: `Current weather near ${place}`,
+    });
+    await expect(card).toBeVisible();
+    await expect(card.getByText("Temperature", { exact: true })).toHaveCount(1);
+    await expect(card.getByText("Conditions", { exact: true })).toHaveCount(1);
+    await expect(card.getByText("-12.5 °C")).toBeVisible();
+    await expect(card.getByText("Thunderstorm with heavy hail")).toBeVisible();
+    const conversation = page.getByRole("region", { name: "Conversation" });
+    expect(
+      await conversation.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    const axe = await new AxeBuilder({ page })
+      .include('[data-testid="exchange"]')
+      .analyze();
+    expect(axe.violations).toEqual([]);
+  });
+}
