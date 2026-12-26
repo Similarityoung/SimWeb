@@ -93,7 +93,7 @@ lib ──> 不依赖 app 和 components
 
 ### 内容接口：同一条内容，只维护一次
 
-文章原稿位于 `Obisidian-Open`，本站 `content` 整个目录只缓存已发布 Markdown，同步时会被整体替换。本地运行 `sync:writing` 时会优先通过 `git check-ignore`（非 Git 目录回退解析 `.gitignore`）跳过源仓库忽略的私有文件，不改变 CI 同步语义。可选布尔字段 `ai_index` 省略时为 false，非布尔值校验失败。每篇候选文章须有布尔 `draft`；公开文章须有 `title`、`type`、`date`、`summary`、`slug`。`type` 只能为 Notes / Thoughts；`categories` 和 `tags` 经 `lib/writing/taxonomy.ts` 在入口解析并做轻量规范化：兼容 YAML `null`、单个字符串或有限数字，统一 trim、去重、受控别名与大小写归一（`tags` 统一小写），非法对象/布尔类型直接报错；`aliases` 不参与本站契约。`slug` 全局唯一且就是文章 ID，使用小写英文字母、数字和连字符。`catalog.ts` 是同步脚本、全文索引与服务端查询共享的解析和校验入口，确保展示、筛选、URL 参数与 Pagefind 过滤字段共用同一规范值；目录和首页只接收公开摘要，服务端用正文生成阅读页、有界检索摘录和公开全文索引；页面 props 只传摘要，浏览器搜索时可按需获取索引中的正文数据。
+文章原稿位于 `Obisidian-Open`，本站 `content` 整个目录只缓存已发布 Markdown，同步时会被整体替换。本地运行 `sync:writing` 时会优先通过 `git check-ignore`（非 Git 目录回退解析 `.gitignore`）跳过源仓库忽略的私有文件，不改变 CI 同步语义。可选布尔字段 `ai_index` 省略时为 false，非布尔值校验失败。每篇候选文章须有布尔 `draft`；公开文章须有 `title`、`type`、`date`、`summary`、`slug`。`type` 只能为 Notes / Thoughts；`categories` 和 `tags` 经 `lib/writing/taxonomy.ts` 在入口解析并做轻量规范化：兼容 YAML `null`、单个字符串或有限数字，统一 trim、去重、受控别名与大小写归一（`tags` 统一小写），非法对象/布尔类型直接报错；`aliases` 不参与本站契约。`slug` 全局唯一且就是文章 ID，使用小写英文字母、数字和连字符。`catalog.ts` 是同步脚本、全文索引与服务端查询共享的解析和校验入口，确保展示、筛选、URL 参数与 Pagefind 过滤字段共用同一规范值；目录和首页只接收公开摘要，服务端用正文生成阅读页和公开全文索引；页面 props 只传摘要，浏览器搜索时可按需获取索引中的正文数据。
 
 `content.server.ts` 从公开文章源路径生成双链目标索引，`wiki-links.ts` 在正文 Markdown 语法树中将双链转成站内链接；目标不存在时构建失败。目录卡片和首页不接收该索引，代码块保留原文。
 
@@ -107,7 +107,7 @@ Projects 目录由 `ProjectDirectory` 用单列列表装配 `ProjectCard` 的 `d
 
 `POST /api/answer` 接受严格的 `question` 判别联合（topic 或 text）、可选的上一轮成功问答 `previous`，以及有序的 `lastShownReferences`。长度限制分别为当前问题 300、上一轮问题 300、回答 1,200 字符及最多五个引用；路由按实际流读取字节限制 16 KiB，并验证启用开关、JSON 和同源。
 
-`lib/answer/schema.ts` 用 Zod 定义两端契约与标准入口问题。`context.server.ts` 按日期降序、同日 ID 升序装入全部 `ai_index: true` 的公开文章元数据和摘要，与个人简介、项目组成稳定的 system 前缀。首页文章卡片、候选引用和指代定位共用该范围。快捷入口的随机选文、当前问题、指代和短历史仅进入 user 消息，问题和历史均为不可信数据。ID、唯一标题、明确序号及唯一对象指代可以定位；其他承接问题要求澄清。
+`lib/answer/schema.ts` 用 Zod 定义两端契约与标准入口问题。`context.server.ts` 按日期降序、同日 ID 升序装入全部 `ai_index: true` 的公开文章元数据和摘要，与个人简介、项目组成稳定的 system 前缀。首页文章卡片、候选引用和指代定位共用该范围。user 消息中，`control` 包含入口、选文、已校验的最近引用和指代，`untrusted` 包含当前问题和可选的上一轮成功问答。具名问题允许比较多项，序号和唯一指代定位到具体条目，指代不清或序号越界时要求澄清。
 
 `service.server.ts` 负责短提示词及一次 `streamText + Output.object`，使用 `@ai-sdk/deepseek` 直连，关闭推理、重试和自动续写。它把 SDK 已解析的部分对象映射为固定 ID 的 `data-answer`，不手写 SSE 或部分 JSON 解析。最终必须没有上游错误、finishReason 为 stop、schema 与候选引用均有效，才发 complete 与正常 finish；错误事件后出现合法 JSON/stop 仍失败。总超时 30 秒与 request.signal 共同传递给上游。路由只完成 HTTP 检查、调用服务和返回 SDK UI 流。
 

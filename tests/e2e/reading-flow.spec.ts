@@ -1,12 +1,8 @@
-import { expect, test, hasIndexedNotes } from "./answer-fixture";
+import { expect, test } from "./answer-fixture";
 
 test("conversation survives reading and navigation, then clears on reload", async ({
   page,
 }) => {
-  test.skip(
-    !hasIndexedNotes,
-    "Reading from an answer requires an indexed note",
-  );
   await page.goto("/");
   await page.evaluate(() => {
     document.documentElement.dataset.navigationProbe = "same-document";
@@ -113,10 +109,6 @@ test("menus open full catalogs, cards have the expected destinations, and direct
 test("direct and refreshed articles use a directory return", async ({
   page,
 }) => {
-  test.skip(
-    !hasIndexedNotes,
-    "Reading from an answer requires an indexed note",
-  );
   await page.goto("/notes/interview-llm-prompt");
   await expect(
     page.getByRole("link", { name: "All notes" }).first(),
@@ -138,10 +130,6 @@ test("direct and refreshed articles use a directory return", async ({
 test("keyboard article navigation moves focus to the new heading", async ({
   page,
 }) => {
-  test.skip(
-    !hasIndexedNotes,
-    "Reading from an answer requires an indexed note",
-  );
   await page.goto("/");
   await page.getByRole("button", { name: /^Notes/ }).click();
   const note = page.getByTestId("exchange").first().getByRole("link").first();

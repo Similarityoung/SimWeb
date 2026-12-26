@@ -13,10 +13,10 @@ const articles: PublishedArticle[] = Array.from({ length: 7 }, (_, index) => ({
     aiIndex: true,
     title: `Unique title ${index}`,
     summary: `Summary ${index}`,
-    date: `2026-09-${10 + index}`,
+    date: `2026-09-${10 + index}T00:00:00.000Z`,
     body: `Evidence ${index}: topic${index}`,
     tags: [],
-    categories: [],
+    categories: ["Agent"],
     href: `/notes/article-${index}`,
   },
 }));
@@ -62,6 +62,8 @@ test("article entry keeps newest three then samples remaining without replacemen
     context.fixedReferences?.map((r) => r.id),
     ["article-6", "article-5", "article-4", "article-0", "article-1"],
   );
+  assert.deepEqual(context.knowledge.articles[0].categories, ["Agent"]);
+  assert.equal(context.knowledge.articles[0].date, "2026-09-16");
   assert.equal(
     validateAnswer({ kind: "answer", text: "Notes", references: [] }, context)
       .references.length,
@@ -84,7 +86,10 @@ test("mixed list ordinals locate the intended summary; ambiguous/out-of-range ta
     ],
   };
   const context = buildAnswerContext(base, articles);
-  assert.deepEqual(context.data.followup, { type: "article", id: "article-2" });
+  assert.deepEqual(context.data.control.followup, {
+    type: "article",
+    id: "article-2",
+  });
   assert.doesNotMatch(JSON.stringify(context), /Evidence/);
   for (const text of ["第六篇", "第九篇", "它呢", "这个项目", "第二个项目"]) {
     assert.equal(
@@ -100,7 +105,7 @@ test("mixed list ordinals locate the intended summary; ambiguous/out-of-range ta
     buildAnswerContext(
       { ...base, question: { type: "text", text: "第二个" } },
       articles,
-    ).data.followup,
+    ).data.control.followup,
     { type: "article", id: "article-1" },
   );
 });
@@ -127,7 +132,7 @@ test("static knowledge is stable across questions, selections and input order", 
     articles.map((a) => a.article.id),
   );
   assert.doesNotMatch(JSON.stringify(text), /Evidence/);
-  assert.equal(text.data.previous?.text, "old answer");
+  assert.equal(text.data.untrusted.previous?.text, "old answer");
 });
 
 test("unindexed articles cannot enter knowledge, topic cards or history", () => {
@@ -150,5 +155,49 @@ test("unindexed articles cannot enter knowledge, topic cards or history", () => 
       { ...request("it"), lastShownReferences: references },
       published,
     ),
+  );
+});
+
+test("named comparisons allow multiple cards without forcing a single followup", () => {
+  for (const [text, ids] of [
+    ["Dubbo-go 和 Dubbo-go-Pixiu 有什么区别？", ["dubbo-go", "dubbo-go-pixiu"]],
+    ["SimWeb 和 Pixiu 分别做了什么？", ["simweb", "dubbo-go-pixiu"]],
+    ["比较 Unique title 1 和 Unique title 2", ["article-1", "article-2"]],
+  ] as const) {
+    const context = buildAnswerContext(request(text), articles);
+    const references = ids.map((id) => ({
+      type: id.startsWith("article-")
+        ? ("article" as const)
+        : ("project" as const),
+      id,
+    }));
+    assert.equal(context.clarify, false, text);
+    assert.equal(context.data.control.followup, undefined);
+    assert.deepEqual(
+      validateAnswer(
+        { kind: "answer", text: "Comparison", references },
+        context,
+      ).references,
+      references,
+    );
+  }
+});
+
+test("an empty topic selection cannot attach unrelated cards", () => {
+  const context = buildAnswerContext(
+    { question: { type: "topic", topic: "thoughts" }, lastShownReferences: [] },
+    articles,
+  );
+  assert.deepEqual(context.data.control.selectedReferences, []);
+  assert.deepEqual(
+    validateAnswer(
+      {
+        kind: "answer",
+        text: "See Thoughts",
+        references: [{ type: "article", id: "article-1" }],
+      },
+      context,
+    ).references,
+    [],
   );
 });

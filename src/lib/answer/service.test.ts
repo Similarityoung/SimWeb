@@ -133,10 +133,15 @@ test("provider keeps the same system bytes and sends history only as untrusted u
   });
   assert.equal(prefixes[0], prefixes[1]);
   assert.doesNotMatch(prefixes[0], /new question|client-supplied answer/);
-  const users = calls.map(
-    (messages) => JSON.parse(messages.at(-1)!.content).untrusted,
-  );
-  assert.equal(users[0].previous, undefined);
-  assert.deepEqual(users[1].previous, previous);
-  assert.equal(users[1].text, "new question");
+  const users = calls.map((messages) => JSON.parse(messages.at(-1)!.content));
+  assert.deepEqual(users[0].control, {
+    mode: "topic",
+    topic: "about",
+    recentReferences: [],
+  });
+  assert.equal(users[0].untrusted.previous, undefined);
+  assert.deepEqual(users[1], {
+    control: { mode: "text", recentReferences: answer.references },
+    untrusted: { text: "new question", previous },
+  });
 });

@@ -27,7 +27,6 @@ declare global {
 const published = readPublishedArticles("content")
   .map((p) => p.article)
   .filter((a) => a.aiIndex);
-export const hasIndexedNotes = published.some((a) => a.kind === "notes");
 async function frames(answer: Answer) {
   return (
     await createUIMessageStreamResponse({
