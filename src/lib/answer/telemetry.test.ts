@@ -58,6 +58,26 @@ test("events time only the first text, preserve zero counts and whitelist fields
   });
 });
 
+test("invalid Gateway generation IDs in metadata and errors are discarded", (t) => {
+  const sink = t.mock.method(console, "info", () => {});
+  for (const generationId of [
+    "PRIVATE_MARKER",
+    "gen_81ARZ3NDEKTSV4RRFFQ69G5FAV", // Exceeds 128 bits.
+    "gen_01ARZ3NDEKTSV4RRFFQ69G5FAI", // Outside Crockford Base32.
+    "gen_01ARZ3NDEKTSV4RRFFQ69G5FA",
+  ]) {
+    const event = new AnswerTelemetry();
+    event.recordUsage(usage, { gateway: { generationId } });
+    event.finish("success");
+    new AnswerTelemetry().finish("model_error", "passed", generationId);
+  }
+  assert.equal(sink.mock.callCount(), 8);
+  for (const {
+    arguments: [line],
+  } of sink.mock.calls)
+    assert.equal(JSON.parse(line).gatewayGenerationId, null);
+});
+
 test("untrusted metadata cannot add log fields or interrupt generation", (t) => {
   const sink = t.mock.method(console, "info", () => {});
   const event = new AnswerTelemetry();

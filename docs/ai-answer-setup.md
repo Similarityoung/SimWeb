@@ -27,11 +27,13 @@
 
 以下为 Owner 上线操作，代码合并仅提供应用侧行为。完整验收与回滚见[定稿第 6 节](design/ai-request-limits-plan.md#6-上线与验证清单)。
 
+部署前逐环境核对旧开关 `DEEPSEEK_PUBLIC_ENABLED`。旧值为 `true` 时，新版本一旦取得项目 OIDC 就会启用问答，删除旧 `DEEPSEEK_API_KEY` 仍可生成。先在待部署版本关闭公开开关，提前启用并验证 OIDC，确认回滚版本的开关和旧密钥状态，防止回滚意外恢复直连。
+
 1. 将 `www.simi.host` 切到 Cloudflare DNS-only 直连 Vercel，撤销旧 10 秒规则。核验该域与 `sim-web.vercel.app` 两个入口的真实访客归属。预览启用 Deployment Protection，仅 Production 设置公开开关。应用不读取转发头推断 IP。
 2. Vercel Firewall 创建唯一一条 Rate Limiting 规则。匹配 `Method == POST` 且 `Request Path` 精确属于 `/api/answer`、`/api/weather`，也可在同一规则中用两组 OR 条件。排除 `/api/answer/access`，未来模型接口加入同一路径表。按 IP 在同一 Vercel 区域共享固定窗口 600 秒 50 次，先观察日志，再发布 Too Many Requests (429) 动作。API 禁用 HTML Challenge。边缘统计所有命中请求，包括被应用拒绝的问答和握手后重放的问答。跨区域单独计数。
 3. 天气路径由 PR #18 提供，合并后再核对实际入口、地理头与白名单，修订冲突的独立限流说明。交替调用两个 POST，验证同区域同 IP 合计第 50 次放行，第 51 次 429，握手不计数。核对两个域名、路径大小写、尾斜杠、query、`Retry-After` 与窗口恢复。天气只计入 WAF。
 4. 启用项目 OIDC，移除生产静态 Gateway key 与旧直连密钥，设置 **Project daily budget $1/天**，UTC 零点重置，开启 50%、75%、100% 邮件告警。预算按请求前花费判断，跨过阈值的在途请求仍可完成。核对团队额度、模型的 Free Credit 和指定提供方计价。真实冒烟需验证锁定 DeepSeek、关闭 thinking、结构化输出、usage 与费用。用受控环境演练预算 402。生产变更及真实付费请求由 Owner 执行。
-5. 仅在上述防护验证后公开启用。回滚可恢复 Firewall Audit Log 中上一版规则，关闭问答或回滚部署，并同步核对 DNS。Gateway 失败时禁止自动切回直连。
+5. 在受保护环境实测正常首访、异常时单次握手、同域多标签复用 Cookie 与跨域隔离。核对真实流取消、费用和日志脱敏后，再在 Production 公开启用。回滚可恢复 Firewall Audit Log 中上一版规则，关闭问答或回滚部署，并同步核对 DNS。Gateway 失败时禁止自动切回直连。
 
 参考 [Vercel 反代](https://vercel.com/docs/security/reverse-proxy)、[WAF 限流](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting)、[Gateway 预算](https://vercel.com/docs/ai-gateway/observability-and-spend/budgets)、[模型与计价](https://vercel.com/ai-gateway/models/deepseek/deepseek-v4.1-flash)。
 
@@ -39,7 +41,8 @@
 
 每次进入问答 POST 的请求同步写一条 `ai_request` JSON。关联 `requestId` 和可用的 `gatewayGenerationId`，查看模型、区域、验证与限流决策、结果、总时长、首个非空回答文本耗时、输入/输出/缓存读取 tokens 和美元成本。缺少指标时记为 null，费用优先读 `gatewayCost`，其次 `cost`。采集和写入异常不会影响回答。禁止输出提示词、问题、回答、引用、原始异常、IP、Cookie、token 与密钥。
 
-- WAF 429 在函数前终止，查看 Firewall Traffic。上游错误发生在建流后，HTTP 仍为 200，查看 SSE 错误与事件。429 对应 `upstream_429`，402（预算或余额耗尽）对应 `gateway_402` 和 `budget_exceeded`，503 对应 `unavailable`。页面按 STATE-01 提示等待、额度耗尽或服务不可用。
+- WAF 429 在函数前终止，查看 Firewall Traffic。上游错误发生在建流后，问答 HTTP 仍为 200。Gateway HTTP 错误与 SSE 内的 `error.statusCode` 共用映射。429 对应 `upstream_429`，402（预算或余额耗尽）对应 `gateway_402` 和 `budget_exceeded`，503 对应 `unavailable`。页面按 STATE-01 提示等待、额度耗尽或服务不可用。
+- 服务端关闭 AI SDK 默认警告输出。元数据与异常中的生成 ID 仅接受 `gen_<ULID>`，其他值记为 null。
 - Vercel Hobby 的 Runtime Logs 查询窗口短，长期核对使用 Gateway Request Logs 和 Observability。Gateway 保留 30 天路由明细。平台与提供方分别按其数据政策处理请求。
 
 参考 [Gateway 日志](https://vercel.com/docs/ai-gateway/observability-and-spend/logs)与[响应元数据](https://vercel.com/docs/ai-gateway/observability-and-spend/response-metadata)。
@@ -58,7 +61,7 @@ npm run test:e2e
 
 模块测试使用真实 Gateway SDK 解析受控 HTTP/SSE，浏览器 fixture 模拟资格查询、挑战、握手和模型流。官方测试响应的固定 hostname/action 只能用于测试，生产继续严格检查。参见 [Turnstile 测试密钥](https://developers.cloudflare.com/turnstile/troubleshooting/testing/)。
 
-问答函数在 `vercel.json` 显式启用 Vercel 的 `supportsCancellation`。本地 abort 测试只验证 Route Handler 将 `AbortSignal` 传到受控 Gateway 并结束流，无法证明线上浏览器断连停止了平台执行或计费。部署后由 Owner 使用真实浏览器取消请求，并同时核对 Runtime Logs 与 Gateway Request Logs。参考 [Vercel Function cancellation](https://vercel.com/docs/functions/functions-api-reference)。
+问答函数在 `vercel.json` 显式启用 Vercel 的 `supportsCancellation`。本地 abort 测试只验证 Route Handler 将取消信号传到受控 Gateway 并结束流。部署后由 Owner 使用真实浏览器中断生成，结合 Runtime Logs 与 Gateway Request Logs 核对上游执行时长、用量和费用。平台可能在断连时直接终止函数，末尾的 `aborted` 事件也可能缺失，单条应用日志无法证明停算或停止计费。参考 [Vercel Function cancellation](https://vercel.com/docs/functions/functions-api-reference#cancel-requests)。
 
 ## 历史基线（迁移前的直连和首次强制验证）
 

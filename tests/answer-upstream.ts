@@ -5,8 +5,7 @@ export function gatewayResponse(
   output: string,
   options: {
     finish?: string;
-    error?: boolean;
-    errorStatus?: number;
+    error?: { message?: string; statusCode?: number };
     status?: number;
     warning?: boolean;
     generationId?: string;
@@ -37,16 +36,7 @@ export function gatewayResponse(
     },
     { type: "text-start", id: "test" },
   ];
-  if (options.error)
-    events.push({
-      type: "error",
-      error: {
-        message: "PRIVATE provider detail",
-        ...(options.errorStatus === undefined
-          ? {}
-          : { statusCode: options.errorStatus }),
-      },
-    });
+  if (options.error) events.push({ type: "error", error: options.error });
   for (let i = 0; i < output.length; i += 7)
     events.push({
       type: "text-delta",

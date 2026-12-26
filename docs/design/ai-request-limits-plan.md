@@ -138,9 +138,9 @@ AI Gateway 提供 Request Logs（保留 **30 天**路由明细）与 Observabili
 
 **非阻断写入与 Serverless 生命周期**：日志输出采用同步 `try { console.info(JSON.stringify(event)); } catch {}`，不引入悬空异步 Promise（防止 Serverless 响应关闭后任务被冻结丢失；若未来改为异步外发，必须使用 `next/server` 的 `after()` 并仍吞掉观测异常）。`usage` 与 `providerMetadata` 通过 `streamText` 的 `onEnd`（AI SDK 7 中 `onFinish` 的现行名称）回调采集，只从 `usage` 和 `finalStep.providerMetadata.gateway` 提取白名单字段；请求取消、超时或上游报错时不阻塞等待未就绪 Promise，确保观测逻辑绝不影响回答流关闭或改变业务结果。
 
-Vercel Function 配置在 `vercel.json` 为问答 Route Handler 显式启用 `supportsCancellation`。本地取消测试只能证明 `request.signal` 传到 Gateway 并终止受控 fixture，不能证明部署后的浏览器断连已停止平台执行或计费；Owner 必须在部署后用真实浏览器、Runtime Logs 和 Gateway Request Logs 验证取消边界。
+问答 Route Handler 在 `vercel.json` 的 `functions["src/app/api/answer/route.ts"]` 中启用 `supportsCancellation`。本地测试验证取消 `request.signal` 时，受控 Gateway 请求同步收到取消信号。真实断连后的平台执行与计费需按第 6 节线上核验，平台直接终止函数时可能缺少最后一条 `aborted` 事件。
 
-依据：[AI Gateway Observability](https://vercel.com/docs/ai-gateway/observability-and-spend/observability)、[AI Gateway Request Logs](https://vercel.com/docs/ai-gateway/observability-and-spend/logs)、[AI Gateway Response Metadata](https://vercel.com/docs/ai-gateway/observability-and-spend/response-metadata)、[AI SDK 7 Usage](https://ai-sdk.dev/docs/reference/ai-sdk-core/stream-text)、[Vercel Runtime Logs](https://vercel.com/docs/logs/runtime)、[Vercel Function cancellation](https://vercel.com/docs/functions/functions-api-reference)。
+依据：[AI Gateway Observability](https://vercel.com/docs/ai-gateway/observability-and-spend/observability)、[AI Gateway Request Logs](https://vercel.com/docs/ai-gateway/observability-and-spend/logs)、[AI Gateway Response Metadata](https://vercel.com/docs/ai-gateway/observability-and-spend/response-metadata)、[Gateway 生成 ID](https://ai-sdk.dev/providers/ai-sdk-providers/ai-gateway)、[ULID 取值范围](https://github.com/ulid/spec#overflow-errors-when-parsing-base32-strings)、[AI SDK 7 Usage](https://ai-sdk.dev/docs/reference/ai-sdk-core/stream-text)、[流内错误](https://ai-sdk.dev/docs/reference/ai-sdk-errors/ai-stream-provider-error)、[Vercel Runtime Logs](https://vercel.com/docs/logs/runtime)、[Vercel Function cancellation](https://vercel.com/docs/functions/functions-api-reference#cancel-requests)。
 
 ## 5. 成本、额度与每日熔断
 
@@ -162,7 +162,7 @@ Owner 选择 **Project daily budget $1/天**，仅作用于本站项目，按 UT
 
 ## 6. 上线与验证清单
 
-以下由 Owner 在上线阶段执行。平台操作与真实模型验收独立于本次 fixture 测试。
+以下由 Owner 在上线阶段执行。首次部署前核对各环境的旧 `DEEPSEEK_PUBLIC_ENABLED` 值。保留 `true` 时新版本取得 OIDC 就可启用问答，即使旧 `DEEPSEEK_API_KEY` 已删除。先关闭公开开关、提前启用项目 OIDC，并核对回滚版本的开关与旧直连凭据，避免恢复部署时意外开放直连。
 
 1. **前置核对 PR #18 与环境隔离**：合并 PR #18 后，确认生产路由包含 `POST /api/weather`、握手路由仍为 `POST /api/answer/access`；确认 Preview 部署已启用 Vercel Deployment Protection 且仅 Production 开启 `DEEPSEEK_PUBLIC_ENABLED=true`。实测 `POST /api/answer/`、`POST /api/weather/` 返回 308（不进 Handler），缺失 `Origin` 头返回 403，带 query string 的 `/api/answer?x=1` 仍命中规则。
 2. **确认入口与 DNS 边界**：按 Owner 决策将 `www.simi.host` 切为 Cloudflare DNS-only（灰云）直连 Vercel 并下线旧的 Cloudflare 10 秒/1 次规则；同时核验 `www.simi.host` 与 `sim-web.vercel.app` 的 `x-vercel-ip-*` 地理归属，再按 PR #18 要求更新 `WEATHER_VERIFIED_HOSTS`。
@@ -171,9 +171,9 @@ Owner 选择 **Project daily budget $1/天**，仅作用于本站项目，按 UT
 5. **核验 OIDC、模型与预算**：确认项目 OIDC 生效、移除生产静态 `AI_GATEWAY_API_KEY`；现场核对目标模型页计费/Free Credit 标注，单次真实冒烟验证 `only: ["deepseek"]`、关闭 thinking、结构化引用输出、`usage.inputTokenDetails.cacheReadTokens` 与 `providerMetadata.gateway` 字段完整；设置项目 $1/天 daily budget 与 50/75/100% 告警。
 6. **限流边界实测**：同一出口 IP 在同一区域交替调用 `POST /api/answer` 与 `POST /api/weather`，确认合计第 50 次通过、第 51 次返回 429（共享计数器而非各自 50 次）；在另一区域重复确认按区域独立计数；验证 `/api/answer/access` 不消耗该计数。
 7. **429 与等待提示核验**：检查 WAF 429 实际响应头是否含 `Retry-After`，确认前端展示现有不可重试限流提示、不虚报精确倒计时；等待固定窗口重置后恢复正常。
-8. **异常触发 Turnstile 核验**：验证普通现代浏览器首访客无 Cookie 直接问答成功（零 Turnstile、零握手请求）；验证过期/伪造 Cookie 与缺失 `Sec-Fetch-Site` 时返回 `403` + `verificationRequired: true`（零模型调用），浏览器仅握手一次并在 6 小时内复用；验证缺失/跨源 `Origin` 直接 403 不触发挑战；验证同标签 60 秒第 3 次触发前端握手；验证错误 hostname/action、重复 token 与 Siteverify 不可用时零模型调用。
+8. **异常触发 Turnstile 核验**：验证普通现代浏览器首访客无 Cookie 直接问答成功（零 Turnstile、零握手请求）；验证过期/伪造 Cookie 或缺失 `Sec-Fetch-Site` 且无有效资格时返回 `403` + `verificationRequired: true`（零模型调用），浏览器仅握手一次并在 6 小时内同域跨标签复用，两个入口的 Cookie 各自隔离；验证缺失/跨源 `Origin` 直接 403 不触发挑战；验证同标签 60 秒第 3 次无资格时触发前端握手；验证错误 hostname/action、重复 token 与 Siteverify 不可用时零模型调用。
 9. **预算与 402 核验**：用受控低预算或非生产项目演练触发 `402 quota_for_entity_exceeded`，确认前端收到明确不可重试额度提示、零自动重试、不回退直连 DeepSeek，且自有事件记录 `rateLimitDecision: "gateway_402"` 与 `outcome: "budget_exceeded"`。
-10. **观测隐私、取消与非阻断核验**：抽查 Runtime Logs 单条 `ai_request` JSON 与AI Gateway Request Logs，确认无 prompt、回答、文章摘录、Cookie、token、原始 IP 或 `APICallError.requestBodyValues`；验证观测写入抛错时问答流仍正常完成。部署后用真实浏览器中断流并核对上游连接、Runtime Logs 与 Gateway 记录，本地 abort 测试不能替代这项线上验证。
+10. **观测隐私、取消与非阻断核验**：抽查 Runtime Logs 单条 `ai_request` JSON 与 AI Gateway Request Logs，确认无 prompt、回答、文章摘录、Cookie、token、原始 IP、原始上游警告或 `APICallError.requestBodyValues`；验证观测写入抛错时问答流仍正常完成。部署后用真实浏览器中断流，结合两端记录核对上游连接、执行时长、用量与费用。
 11. **回滚步骤**：先在 Vercel Firewall `View Audit Log` 执行 `Restore Configuration` 恢复上一 WAF 版本，再回滚应用部署或关闭 `DEEPSEEK_PUBLIC_ENABLED`（若涉及 DNS 变更，同步恢复 Cloudflare 代理记录）；严禁临时切回直连 DeepSeek 作为自动 fallback。
 
 ## 7. 实现拆分与 Owner 拍板
@@ -200,7 +200,6 @@ issue #15 PR 不修改 `/api/weather` 业务实现。未来每新增一个模型
 
 - PR #13 合并时保留其稳定的知识前缀、索引范围和上下文契约；按最终上下文形状适配 Gateway fixtures，不能用限流 PR 的受控响应覆盖知识前缀。
 - PR #18 合并后再核验 `/api/weather` 的实际路由、地理头和白名单，确认同一区域同一 IP 的 `POST /api/answer` 与 `POST /api/weather` 共享 600 秒 50 次额度，第 51 次返回 429，`/api/answer/access` 握手不计数，并删除任何“天气独立限流”旧措辞。
-- Owner 上线前核对旧 `DEEPSEEK_PUBLIC_ENABLED` 显式门禁仍然生效、OIDC 提前启用与回滚路径、`www.simi.host` 和 `sim-web.vercel.app` 两个入口的 DNS-only/Preview Deployment Protection、UTC 每日 $1 预算与 402 告警，以及真实模型、取消、日志和 Turnstile 多标签验收。本 PR 不合并 #13/#18，也不改平台配置。
 
 ### Owner 已确认的决策
 

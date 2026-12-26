@@ -297,9 +297,11 @@ test("local cancellation propagates to the Gateway and closes with one aborted e
   // disconnect and its billing effect require an Owner-run Vercel verification.
   const { network, events } = observe(t);
   const controller = new AbortController();
+  let abortedAtDisconnect = false;
   network.mock.mockImplementation(async (_url, init) => {
     const signal = init!.signal!;
     controller.abort();
+    abortedAtDisconnect = signal.aborted;
     signal.throwIfAborted();
     return gatewayResponse(answer);
   });
@@ -307,6 +309,7 @@ test("local cancellation propagates to the Gateway and closes with one aborted e
     new Request(request(), { signal: controller.signal }),
   );
   const stream = await response.text();
+  assert.equal(abortedAtDisconnect, true);
   assert.doesNotMatch(stream, /"status":"complete"|"type":"finish"/);
   assert.equal(network.mock.callCount(), 1);
   assert.equal(events.length, 1);

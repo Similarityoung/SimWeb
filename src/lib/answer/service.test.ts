@@ -48,7 +48,11 @@ test("Gateway restricts routing to DeepSeek and parses fragmented UTF-8 JSON int
 
 for (const [label, output, options] of [
   ["truncated valid JSON", JSON.stringify(answer), { finish: "length" }],
-  ["error then valid JSON and stop", JSON.stringify(answer), { error: true }],
+  [
+    "error then valid JSON and stop",
+    JSON.stringify(answer),
+    { error: { message: "PRIVATE provider detail" } },
+  ],
   [
     "bad reference",
     JSON.stringify({
@@ -117,19 +121,29 @@ for (const [label, output, options] of [
       );
   });
 
-for (const [statusCode, message] of [
-  [402, answerErrors.budget],
-  [429, answerErrors.limited],
-  [503, answerErrors.unavailable],
+for (const [statusCode, message, outcome, rate] of [
+  [402, answerErrors.budget, "budget_exceeded", "gateway_402"],
+  [429, answerErrors.limited, "rate_limited", "upstream_429"],
+  [503, answerErrors.unavailable, "unavailable", "passed"],
 ] as const)
-  test(`stream error ${statusCode} is mapped from a plain SSE payload`, async () => {
+  test(`stream error ${statusCode} is mapped from a plain SSE payload`, async (t) => {
+    const sink = t.mock.method(console, "info", () => {});
+    let calls = 0;
     const model = fakeGateway(JSON.stringify(answer), {
-      error: true,
-      errorStatus: statusCode,
+      error: { statusCode, message: "PRIVATE provider detail" },
+      inspect() {
+        calls++;
+      },
     });
     const events = await Array.fromAsync(
-      createAnswerStream(request, new AbortController().signal, model),
+      createAnswerStream(
+        request,
+        new AbortController().signal,
+        model,
+        new AnswerTelemetry(),
+      ),
     );
+    assert.equal(calls, 1);
     assert.ok(
       !events.some(
         (event) =>
@@ -137,14 +151,33 @@ for (const [statusCode, message] of [
           (event.type === "data-answer" && event.data.status === "complete"),
       ),
     );
-    const error = events.find((event) => event.type === "error");
-    assert.ok(error);
-    assert.equal(error.errorText, message);
-    assert.doesNotMatch(error.errorText, /PRIVATE/);
+    assert.deepEqual(
+      events.filter((event) => event.type === "error"),
+      [{ type: "error", errorText: message }],
+    );
+    assert.doesNotMatch(JSON.stringify(events), /PRIVATE/);
+    assert.equal(sink.mock.callCount(), 1);
+    const [line] = sink.mock.calls[0].arguments;
+    assert.doesNotMatch(line, /PRIVATE/);
+    const event = JSON.parse(line);
+    assert.equal(event.outcome, outcome);
+    assert.equal(event.rateLimitDecision, rate);
   });
+
+test("a status-only SSE error keeps its Gateway classification", async () => {
+  const model = fakeGateway("", { error: { statusCode: 402 } });
+  const events = await Array.fromAsync(
+    createAnswerStream(request, new AbortController().signal, model),
+  );
+  assert.deepEqual(events.at(-1), {
+    type: "error",
+    errorText: answerErrors.budget,
+  });
+});
 
 test("Gateway warning payloads and invalid generation IDs never reach logs", async (t) => {
   const warnings = t.mock.method(process, "emitWarning", () => {});
+  const consoleWarnings = t.mock.method(console, "warn", () => {});
   const sink = t.mock.method(console, "info", () => {});
   const telemetry = new AnswerTelemetry();
   const events = await Array.fromAsync(
@@ -159,7 +192,9 @@ test("Gateway warning payloads and invalid generation IDs never reach logs", asy
     ),
   );
   assert.deepEqual(events.at(-1), { type: "finish", finishReason: "stop" });
+  assert.doesNotMatch(JSON.stringify(events), /PRIVATE_MARKER/);
   assert.equal(warnings.mock.callCount(), 0);
+  assert.equal(consoleWarnings.mock.callCount(), 0);
   assert.equal(sink.mock.callCount(), 1);
   assert.doesNotMatch(sink.mock.calls[0].arguments[0], /PRIVATE_MARKER/);
   assert.equal(

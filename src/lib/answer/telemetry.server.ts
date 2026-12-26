@@ -24,7 +24,7 @@ function costUsd(value: unknown) {
     : numeric(value);
 }
 
-const gatewayGenerationIdPattern = /^gen_[0-9A-HJKMNP-TV-Z]{26}$/;
+const gatewayGenerationIdPattern = /^gen_[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
 export class AnswerTelemetry {
   private readonly start = performance.now();
