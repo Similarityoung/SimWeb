@@ -65,7 +65,9 @@ test("slash menu completes into a pill before submitting and never asks the mode
   ).toBeVisible();
   await expect(card.getByText("16.5 °C")).toBeVisible();
   await expect(card.getByText("Clear sky")).toBeVisible();
-  await expect(card.getByLabel("5-day forecast")).toBeVisible();
+  await expect(
+    card.getByRole("list", { name: "5-day forecast" }),
+  ).toBeVisible();
   await expect(card.getByText(/Approximate IP location/)).toBeVisible();
   await expect(page.getByTestId("answer")).toHaveCount(0);
   await expect(page.getByRole("main").getByRole("status")).toHaveText(result);
@@ -124,11 +126,16 @@ test("Tab completes the selected command into a pill once and otherwise navigate
   await input.press("Tab");
   await expect(send).toBeFocused();
   await expect(input).toHaveValue("/");
-  // Backspace removes an active pill cleanly.
+  // Backspace removes an active pill cleanly; clicking a blurred pill refocuses.
   await input.fill("/weather");
-  await expect(page.getByTestId("active-skill-pill")).toBeVisible();
+  const pill = page.getByTestId("active-skill-pill");
+  await expect(pill).toBeVisible();
+  await input.blur();
+  await expect(input).not.toBeFocused();
+  await pill.click();
+  await expect(input).toBeFocused();
   await input.press("Backspace");
-  await expect(page.getByTestId("active-skill-pill")).toHaveCount(0);
+  await expect(pill).toHaveCount(0);
   await expect(input).toHaveValue("");
 });
 
@@ -160,6 +167,13 @@ test("pointer completion preserves arguments and invalid commands stay silent wi
   await input.type(" Paris");
   await expect(page.getByTestId("active-skill-pill")).toHaveCount(0);
   await expect(input).toHaveValue("/weather Paris");
+  // Pasting 300 characters onto an active pill stays within MAX_QUESTION_LENGTH.
+  await input.fill("/weather");
+  await expect(page.getByTestId("active-skill-pill")).toBeVisible();
+  await input.fill("a".repeat(300));
+  await expect(page.getByTestId("active-skill-pill")).toHaveCount(0);
+  expect((await input.inputValue()).length).toBe(300);
+  expect(await input.inputValue()).toMatch(/^\/weathera+$/);
   await input.fill("/unknown");
   await input.press("Enter");
   await expect(page.locator("form").getByRole("alert")).toHaveCount(0);
@@ -186,6 +200,49 @@ test("composition and its confirming Enter cannot complete or submit a command",
   await expect(page.locator("form").getByRole("alert")).toHaveCount(0);
   await expect(input).toHaveValue("/we");
   await expect(page.getByTestId("exchange")).toHaveCount(0);
+});
+
+test("real IME composition after Tab pill completion unwraps cleanly and never locks composer", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const input = page.getByRole("combobox", { name: "Ask a question" });
+  const send = page.getByRole("button", { name: "Send question" });
+  await input.fill("/w");
+  await input.press("Tab");
+  await expect(page.getByTestId("active-skill-pill")).toHaveText("weather");
+  await expect(input).toBeFocused();
+
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.imeSetComposition", {
+    text: "ni",
+    selectionStart: 2,
+    selectionEnd: 2,
+  });
+  await expect(page.getByTestId("active-skill-pill")).toHaveText("weather");
+  await expect(input).toHaveValue("ni");
+  await cdp.send("Input.insertText", { text: "你" });
+  await cdp.detach();
+
+  await expect(page.getByTestId("active-skill-pill")).toHaveCount(0);
+  await expect(input).toHaveValue("/weather你");
+
+  await page.waitForTimeout(700);
+  await input.fill("/");
+  await expect(page.getByRole("option", { name: /\/weather/ })).toBeVisible();
+
+  await input.fill("What have you built?");
+  await input.press("Enter");
+  await expect(page.getByTestId("answer")).toHaveAttribute(
+    "data-state",
+    "complete",
+  );
+  expect(await page.evaluate(() => window.__answers.requests.length)).toBe(1);
+
+  await input.fill("And writing?");
+  await send.click();
+  await expect(page.getByTestId("exchange")).toHaveCount(2);
+  expect(await page.evaluate(() => window.__answers.requests.length)).toBe(2);
 });
 
 test("weather stays out of short history and last shown references", async ({

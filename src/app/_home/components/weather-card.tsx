@@ -107,12 +107,12 @@ function WeatherCard({ forecast }: { forecast: Weather }) {
         </div>
 
         <div className="px-2.5 pb-2.5 sm:px-3 sm:pb-3">
-          <div
+          <ul
             aria-label="5-day forecast"
             className="grid grid-cols-5 gap-1 rounded-panel bg-background/80 px-1.5 py-2.5 text-center backdrop-blur-xs sm:px-2 sm:py-3 dark:bg-muted/80"
           >
             {days.map((day) => (
-              <div
+              <li
                 key={day.date}
                 className="flex min-w-0 flex-col items-center gap-0.5"
               >
@@ -120,14 +120,16 @@ function WeatherCard({ forecast }: { forecast: Weather }) {
                   {weekdayLabel(day.date)}
                 </span>
                 <span className="mt-0.5 text-footnote leading-4 font-semibold text-foreground tabular-nums sm:text-body sm:leading-5">
+                  <span className="sr-only">High </span>
                   {Math.round(day.highC)}°
                 </span>
                 <span className="text-caption leading-4 text-muted-foreground tabular-nums sm:text-footnote sm:leading-4">
+                  <span className="sr-only">Low </span>
                   {Math.round(day.lowC)}°
                 </span>
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       </div>
 
@@ -157,9 +159,9 @@ function WeatherSkeleton() {
     <div className="weather-matrix-surface w-full max-w-[400px] overflow-hidden rounded-bubble border bg-muted/45 dark:bg-card">
       <div className="flex items-start justify-between gap-2 px-4 pt-4 pb-5 sm:gap-4 sm:px-6 sm:pt-5 sm:pb-6">
         <div className="min-w-0 flex-1 pt-1 sm:pt-2">
-          <div className="skeleton-sweep h-3.5 w-20 rounded-md bg-muted" />
-          <div className="skeleton-sweep mt-2.5 h-9 w-24 rounded-md bg-muted sm:h-11 sm:w-28" />
-          <div className="skeleton-sweep mt-2.5 h-3 w-28 rounded-md bg-muted" />
+          <div className="skeleton-sweep h-3.5 w-16 max-w-full rounded-md bg-muted sm:w-20" />
+          <div className="skeleton-sweep mt-2.5 h-9 w-20 max-w-full rounded-md bg-muted sm:h-11 sm:w-28" />
+          <div className="skeleton-sweep mt-2.5 h-3 w-24 max-w-full rounded-md bg-muted sm:w-28" />
         </div>
         <div className="skeleton-sweep -mt-1 -mr-1 size-[128px] shrink-0 rounded-xl bg-muted sm:-mt-2 sm:-mr-2 sm:size-[172px]" />
       </div>

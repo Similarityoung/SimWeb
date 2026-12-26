@@ -67,6 +67,7 @@
   --border-strong: #cfc9bc;
   --accent: #c2431f;
   --accent-ink: #a53515;
+  --weather-matrix-dot: color-mix(in srgb, var(--foreground) 6%, transparent);
   --focus-ring-width: 2px;
   --focus-ring-glow: 0 0 6px 1px
     color-mix(in srgb, var(--accent) 25%, transparent);
@@ -106,6 +107,7 @@
   --border-strong: #575047;
   --accent: #ed9478;
   --accent-ink: #ed9478;
+  --weather-matrix-dot: color-mix(in srgb, var(--foreground) 10%, transparent);
 }
 
 @utility site-container {
@@ -182,7 +184,7 @@
 .weather-matrix-surface {
   background-image: radial-gradient(
     circle,
-    color-mix(in srgb, var(--foreground) 10%, transparent) 1.1px,
+    var(--weather-matrix-dot) 1.1px,
     transparent 1.1px
   );
   background-size: 10px 10px;

@@ -26,6 +26,7 @@ export function Composer({
   const dismissedAt = useRef<number | null>(null);
   const composing = useRef(false);
   const compositionEndedAt = useRef<number | null>(null);
+  const [composingText, setComposingText] = useState<string | null>(null);
   const [selection, setSelection] = useState<[number, number]>();
   const [index, setIndex] = useState(0);
   const text = normalizeQuestion(value);
@@ -48,11 +49,20 @@ export function Composer({
   function complete(option: (typeof options)[number]) {
     if (composing.current) return;
     setSelection(undefined);
+    setComposingText(null);
     const next = parseCommand(option.value);
     const becomesPill =
       Boolean(next?.command && !next.args) && !/\s$/.test(option.value);
     caret.current = becomesPill ? 0 : option.caret;
     onChange(option.value);
+  }
+
+  function unwrapSkill(skill: Skill, suffix: string) {
+    const unwrapped = `/${skill.name}${suffix}`.slice(0, MAX_QUESTION_LENGTH);
+    caret.current = unwrapped.length;
+    setSelection(undefined);
+    setComposingText(null);
+    onChange(unwrapped);
   }
 
   useLayoutEffect(() => {
@@ -83,6 +93,7 @@ export function Composer({
     if (activeSkill && key === "Backspace") {
       event.preventDefault();
       caret.current = 0;
+      setComposingText(null);
       onChange("");
       return;
     }
@@ -108,6 +119,7 @@ export function Composer({
   function submit() {
     if (!text || submitDisabled || composing.current) return;
     setSelection(undefined);
+    setComposingText(null);
     if (!parsed) onSubmit(text);
     else if (parsed.command && !parsed.args) onSkill(parsed.command);
   }
@@ -127,7 +139,12 @@ export function Composer({
         <span
           data-testid="active-skill-pill"
           aria-hidden
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-accent/10 px-2.5 py-1 font-mono text-body font-medium text-accent-ink dark:bg-accent/15"
+          onMouseDown={(event) => {
+            event.preventDefault();
+            input.current?.focus();
+          }}
+          onClick={() => input.current?.focus()}
+          className="inline-flex shrink-0 cursor-text items-center gap-1.5 rounded-lg bg-accent/10 px-2.5 py-1 font-mono text-body font-medium text-accent-ink dark:bg-accent/15"
         >
           <CloudSun className="size-4 shrink-0" strokeWidth={1.75} />
           <span translate="no">{activeSkill.name}</span>
@@ -150,13 +167,29 @@ export function Composer({
               ? "active-skill-hint"
               : undefined
         }
-        value={activeSkill ? "" : value}
+        value={activeSkill ? (composingText ?? "") : value}
         onChange={(event) => {
-          if (activeSkill) {
-            const unwrapped = `/${activeSkill.name}${event.target.value}`;
-            caret.current = unwrapped.length;
+          const native = event.nativeEvent;
+          const hasComposingFlag = "isComposing" in native;
+          const isComposing = hasComposingFlag
+            ? Boolean(native.isComposing)
+            : composing.current;
+          if (isComposing) {
+            composing.current = true;
             setSelection(undefined);
-            onChange(unwrapped);
+            if (activeSkill) {
+              setComposingText(event.target.value);
+              return;
+            }
+            onChange(event.target.value);
+            return;
+          }
+          if (hasComposingFlag && composing.current) {
+            composing.current = false;
+            setComposingText(null);
+          }
+          if (activeSkill) {
+            unwrapSkill(activeSkill, event.target.value);
             return;
           }
           suggest(event.currentTarget);
@@ -170,8 +203,19 @@ export function Composer({
         onFocus={(event) => {
           if (!activeSkill) suggest(event.currentTarget);
         }}
-        onBlur={() => setSelection(undefined)}
-        maxLength={MAX_QUESTION_LENGTH}
+        onBlur={(event) => {
+          setSelection(undefined);
+          if (!composing.current) return;
+          composing.current = false;
+          const committed = event.currentTarget.value;
+          setComposingText(null);
+          if (activeSkill && committed) unwrapSkill(activeSkill, committed);
+        }}
+        maxLength={
+          activeSkill
+            ? MAX_QUESTION_LENGTH - activeSkill.name.length - 1
+            : MAX_QUESTION_LENGTH
+        }
         autoComplete="off"
         placeholder={activeSkill ? "" : "What would you like to know?"}
         data-focus-ring="none"
@@ -183,11 +227,19 @@ export function Composer({
           composing.current = true;
           compositionEndedAt.current = null;
           setSelection(undefined);
+          if (activeSkill) setComposingText("");
         }}
         onCompositionEnd={(event) => {
+          const wasComposing = composing.current;
           composing.current = false;
           compositionEndedAt.current = event.timeStamp;
-          if (!activeSkill) suggest(event.currentTarget);
+          const committed = event.currentTarget.value;
+          setComposingText(null);
+          if (activeSkill) {
+            if (wasComposing && committed) unwrapSkill(activeSkill, committed);
+            return;
+          }
+          suggest(event.currentTarget);
         }}
         onKeyDown={keyDown}
       />

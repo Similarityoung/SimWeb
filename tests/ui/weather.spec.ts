@@ -45,7 +45,12 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(card.getByText("Conditions", { exact: true })).toHaveCount(1);
     await expect(card.getByText("-12.5 °C")).toBeVisible();
     await expect(card.getByText("Thunderstorm with heavy hail")).toBeVisible();
-    await expect(card.getByLabel("5-day forecast")).toBeVisible();
+    const list = card.getByRole("list", { name: "5-day forecast" });
+    await expect(list).toBeVisible();
+    const items = list.getByRole("listitem");
+    await expect(items).toHaveCount(5);
+    await expect(items.first()).toContainText(/Sat.*High -7°.*Low -16°/i);
+    await expect(items.last()).toContainText(/Wed.*High 2°.*Low -6°/i);
     const conversation = page.getByRole("region", { name: "Conversation" });
     expect(
       await conversation.evaluate((el) => el.scrollWidth <= el.clientWidth),
@@ -57,5 +62,8 @@ for (const colorScheme of ["light", "dark"] as const) {
       .include('[data-testid="exchange"]')
       .analyze();
     expect(axe.violations).toEqual([]);
+    expect(
+      axe.incomplete.filter((entry) => entry.id === "aria-prohibited-attr"),
+    ).toEqual([]);
   });
 }
