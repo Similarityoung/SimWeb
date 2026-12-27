@@ -265,7 +265,7 @@ Claude 的三层配方：
 仍需人工完成：
 
 - 在 GitHub 分支保护中把 `Design checks` / `UI tests` 设为 required；在 baseline 清零前保持非阻塞。
-- `sync-writing` 用 `GITHUB_TOKEN` 直推 main，不会触发新的 workflow；给该 workflow 配 bypass，或改成 PR。
+- `sync-writing` 已改为使用 GitHub App 创建 PR 并开启 auto-merge，依赖分支保护的 required checks；配置 required checks 时一并核验自动合并链路。
 - 视觉回归、间距规则、多浏览器矩阵暂未接入。
 
 ### 5.6 v0.5 交互层映射

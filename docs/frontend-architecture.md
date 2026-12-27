@@ -28,9 +28,18 @@ src/
       conversation-runtime.tsx 懒加载的 SDK Chat 运行时桥接
       use-conversation.ts     消息、请求状态、提交与清空
       conversation.ts         SDK Chat、成功判定及短历史投影
+      commands.ts             静态斜杠命令表与解析规则
+      use-skills.ts           非 AI 技能记录与取消边界
+      weather.ts              天气响应校验与展示投影
+      turnstile.ts / use-turnstile.tsx 按需加载 Turnstile 与单次握手
       topics.ts               快捷入口元数据
       catalog.ts              真实目录引用校验与解析
-      components/             介绍区、主题入口、会话、输入框
+      components/             介绍区、主题入口、会话、输入框与天气卡片
+    _writing/                  Notes / Thoughts 共用目录与正文路由装配
+    api/
+      answer/route.ts         POST /api/answer 问答流路由
+      answer/access/route.ts  GET/POST /api/answer/access 资格查询与 Turnstile 握手
+      weather/route.ts        POST /api/weather 地理天气代理路由
     projects/page.tsx          项目完整目录
     notes/page.tsx             技术笔记目录
     notes/[slug]/page.tsx      技术笔记正文
@@ -47,21 +56,26 @@ src/
     site/                      全站导航与主题
 
   lib/
-    answer/                    schema、服务端上下文与模型流服务
+    answer/                    契约、schema、服务端上下文、模型流、访问资格、Turnstile 与脱敏观测
     projects/                  项目数据与公开类型
-    writing/                   frontmatter 校验、分类/标签归一、服务端读取与公开类型
+    writing/                   frontmatter 校验、分类/标签归一、服务端读取、目录规则与公开类型
     utils.ts                   跨业务纯工具
   config/
+    ai.server.ts              AI 模型 ID 与启用判定（AI_ANSWER_ENABLED + OIDC / 本地回退 key）
     site.ts                   站点身份、个人资料与导航
 
 scripts/
   sync-writing.ts             尊重源仓库 `.gitignore` 并校验后替换本站文章缓存
+  index-writing.ts            生成公开文章 Pagefind 索引
+  check-design.ts             设计令牌、圆角、时长与缓动守卫
 
 .github/workflows/
-  sync-writing.yml            定时与手动内容同步、构建验证、提交
+  sync-writing.yml            定时与手动内容同步、构建校验与自动合并 PR
+  ui.yml                      设计检查、lint、类型、单测与 Playwright UI / 指南回归
 
 tests/
-  e2e/                        跨页导航、问答累积和阅读路径
+  e2e/                        跨页导航、问答累积、天气技能与阅读路径
+  ui/                         设计规则、无障碍与小屏布局回归
 ```
 
 `_home` 使用 Next.js 的私有文件夹约定，供根布局和首页共用且不暴露路由。项目与文章的 UI 在 `components`，事实数据和服务端读取在 `lib`；同一领域仍各有独立子目录，不把状态、解析或动画塞回 `page.tsx`。只在实际出现职责时创建文件。
@@ -115,7 +129,7 @@ Projects 目录由 `ProjectDirectory` 用单列列表装配 `ProjectCard` 的 `d
 
 `_home/conversation.ts` 在标签页内复用 transport，保留最近两次提交时间与本次握手的本地到期提示。60 秒内第 3 次及后续请求在没有已知有效资格时先 GET 查询，401 才握手。仅收到问答流建立前的显式验证挑战时才可握手并重放原提交一次，主动握手与被动握手共享这一次机会。取消、网络错误、普通 403、402、429、5xx 和流内错误均结束本轮。错误提示沿用 [STATE-01](design/rules.md)，区分额度耗尽、限流与服务不可用。
 
-`telemetry.server.ts` 为每次进入问答路由的 POST 同步写一条脱敏 `ai_request` JSON，记录验证和限流决策、耗时、首段非空文字耗时、用量、费用与结果。SDK `onEnd` 仅提取指标。观测异常独立处理，失败时不等待 usage。WAF 在函数外执行，429 由 Firewall Traffic 核验。Owner 需在控制台配置一条按区域和 IP 共享的固定窗口规则，精确匹配 `POST /api/answer` 和 `POST /api/weather`（PR #18 合并后核验），合计 50 次/10 分钟，排除 `/api/answer/access`。后续模型接口加入同一规则。预算、OIDC 和验证步骤见[上线清单](design/ai-request-limits-plan.md#6-上线与验证清单)。
+`telemetry.server.ts` 为每次进入问答路由的 POST 同步写一条脱敏 `ai_request` JSON，记录验证和限流决策、耗时、首段非空文字耗时、用量、费用与结果。SDK `onEnd` 仅提取指标。观测异常独立处理，失败时不等待 usage。WAF 在函数外执行，429 由 Firewall Traffic 核验；生产采用单条按区域和 IP 共享的固定窗口规则，精确匹配 `POST /api/answer` 和 `POST /api/weather`（合计 50 次/10 分钟，排除 `/api/answer/access`，后续模型接口加入同一规则）。环境变量、预算、OIDC、观测字段与上线验收见[AI 与天气设置](ai-answer-setup.md)。
 
 `_home/conversation.ts` 创建 SDK Chat，使用 DefaultChatTransport 将完整消息投影成短请求。只有完整业务结果、正常 stop 且无 error/abort/disconnect 才确认成功；卡片从公开目录解析，未完成结果没有卡片，也不进入短历史。`use-conversation.ts` 在共享根布局 Provider 内使用 useChat 订阅这唯一消息源，视图消息是派生结果，不另存一份会话。清空停止并替换 Chat 实例，旧回调只能影响旧实例；卸载停止请求。
 
@@ -125,7 +139,7 @@ Projects 目录由 `ProjectDirectory` 用单列列表装配 `ProjectCard` 的 `d
 
 `AnswerContent` 直接展示已到达的文字，卡片等待客户端确认正常结束后一次呈现。已删除预写回答、分类轮选、模拟分块、展示时间线和计时 Hook。HomeExperience 只在请求中禁止提交；起草、Bot、清空、阅读返回继续复用原交互。流更新不会强制抢回上滚位置，读屏不逐块重复全文。完成动作只对当前页面新完成的回答触发，返回历史不重播。
 
-回答模块可以依赖 projects、writing 和配置，资料模块不能反向依赖 answer；浏览器只能导入 answer/schema，不能导入服务端上下文/provider。没有新增向量库、工具循环、模型基类或全站状态库。依赖依据、选择边界与验收见[实施计划](personal-agent-plan.md)，部署设置见[AI 问答设置](ai-answer-setup.md)。
+回答模块可以依赖 projects、writing 和配置，资料模块不能反向依赖 answer；浏览器只能导入 `answer/contract` 与 `answer/schema`，不能导入服务端上下文或 provider。不引入向量库、工具循环、模型基类或全站状态库。AI Gateway、共享 WAF 限流与异常触发 Turnstile 的取舍依据见 [ADR 0003](adr/0003-ai-gateway-waf-and-anomaly-turnstile.md)，部署与运维配置见[AI 与天气设置](ai-answer-setup.md)。
 
 #### 斜杠命令与天气入口
 
@@ -133,7 +147,7 @@ Projects 目录由 `ProjectDirectory` 用单列列表装配 `ProjectCard` 的 `d
 
 同源空 `POST /api/weather` 仅在 Vercel 生产 HTTPS 入口、具有平台标记且入口已核验时读取 [Geo 头](https://vercel.com/docs/headers/request-headers)。仅将取整至 0.1° 的经纬度发送至 [Open-Meteo](https://open-meteo.com/en/docs)，请求当前温度、天气码、昼夜标志与五日高低温；服务端 3 秒、浏览器 6 秒超时，联动取消。仅返回地名、摄氏温度、天气描述、归一化天象场景、昼夜标志与五日预报，卡片将 Open-Meteo 每日高低温取整至整度展示；422 无定位、429 限流、503 不可用，响应不缓存，不记录位置或原始异常。免费服务仅用于非商业用途，结果下方按[许可](https://open-meteo.com/en/licence)展示数据来源及 CC BY 4.0 链接。
 
-**默认关闭**：`WEATHER_VERIFIED_HOSTS` 为空。对 `www.simi.host`（Cloudflare DNS-only 直连）与 `sim-web.vercel.app`（直连）分别确认访客定位归属、平台覆盖外来同名头、所有可达路径均由同一条[共享 WAF 限流规则](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting)覆盖（Vercel Hobby 单条规则匹配 `POST /api/answer` 与 `POST /api/weather`、排除 `/api/answer/access`，按区域和 IP 共享 50 次/10 分钟；含直连回源）；仅将通过核验的域名按逗号分隔写入服务端变量，不带协议或空格。变量记录部署侧核验结果，不创建限流规则；仅有 Host、请求标记或 [Verified Proxy Lite](https://vercel.com/docs/security/reverse-proxy) 不足以证明可信。不能核验、未被共享 WAF 规则覆盖或配置失效的入口必须保持关闭；天气路径不经过 AI Gateway，不消耗模型预算。
+**默认关闭**：`WEATHER_VERIFIED_HOSTS` 默认为空；仅将完成平台地理头归属与共享 WAF 规则（`POST /api/answer` 与 `POST /api/weather` 共享 50 次/10 分钟，排除 `/api/answer/access`）核验的生产域名按逗号分隔写入服务端变量（无协议或空格），当前 Production 为 `www.simi.host,sim-web.vercel.app`。变量记录部署侧核验结果，不创建限流规则；仅有 Host、请求标记或 [Verified Proxy Lite](https://vercel.com/docs/security/reverse-proxy) 不足以证明可信。未核验、未被共享 WAF 规则覆盖或配置失效的入口必须保持关闭；天气路径不经过 AI Gateway，不消耗模型预算。完整平台配置与核验见[AI 与天气设置](ai-answer-setup.md)。
 
 ### Bot 接口：业务只传状态
 
