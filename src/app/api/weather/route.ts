@@ -99,7 +99,7 @@ export async function POST(request: Request) {
   const url = new URL(request.url);
   if (request.headers.get("origin") !== url.origin) return failure(403);
   if (url.search) return failure(400);
-  // Opt in each production ingress only after verifying geo ownership AND its own WAF rule.
+  // Opt in each production ingress only after verifying geo ownership and shared WAF rate-limit coverage.
   if (
     process.env.VERCEL !== "1" ||
     process.env.VERCEL_ENV !== "production" ||

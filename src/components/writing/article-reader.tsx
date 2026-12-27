@@ -7,6 +7,7 @@ import rehypeHighlight from "rehype-highlight";
 import rehypeSlug from "rehype-slug";
 import { PeleError, render } from "pele";
 import { directoryHref } from "@/lib/writing/directory";
+import { rehypeArticleSemantics } from "@/lib/writing/rehype-article-semantics";
 import { remarkStripDuplicateTitle } from "@/lib/writing/strip-duplicate-title";
 import { remarkWikiLinks } from "@/lib/writing/wiki-links";
 import type { ArticlePage } from "@/lib/writing/types";
@@ -106,6 +107,7 @@ export function ArticleReader({
             [remarkWikiLinks, article.wikiLinkTargets],
           ]}
           rehypePlugins={[
+            rehypeArticleSemantics,
             [rehypeHighlight, { ignoreMissing: true, plainText: ["mermaid"] }],
             rehypeSlug,
           ]}

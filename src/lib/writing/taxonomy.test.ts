@@ -19,6 +19,7 @@ test("normalizeCategory trims whitespace, resolves aliases, and keeps unknown la
   assert.equal(normalizeCategory("Golang"), "Go");
   assert.equal(normalizeCategory("Dubbo-go-Pixiu"), "Dubbo");
   assert.equal(normalizeCategory("  System   Design "), "System Design");
+  assert.equal(normalizeCategory("Constructor"), "Constructor");
   assert.equal(normalizeCategory("   "), "");
 });
 
@@ -32,6 +33,7 @@ test("normalizeTag trims, strips leading #, lowercases, and resolves controlled 
   assert.equal(normalizeTag("提示词"), "prompt-engineering");
   assert.equal(normalizeTag("learn"), "learning");
   assert.equal(normalizeTag("distribute"), "distributed-systems");
+  assert.equal(normalizeTag("#Constructor"), "constructor");
   assert.equal(normalizeTag("  "), "");
   assert.equal(normalizeTag("###"), "");
 });

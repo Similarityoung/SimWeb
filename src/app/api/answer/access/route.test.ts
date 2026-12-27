@@ -9,20 +9,23 @@ import {
 const request = (headers: Record<string, string> = {}) =>
   new Request("https://www.simi.host/api/answer/access", {
     method: "POST",
-    headers: { ...headers },
+    headers: { Origin: "https://www.simi.host", ...headers },
   });
 
 function enabled() {
+  const oldEnv = process.env.VERCEL_ENV;
+  delete process.env.VERCEL_ENV;
   const oldEnabled = process.env.DEEPSEEK_PUBLIC_ENABLED;
-  const oldKey = process.env.DEEPSEEK_API_KEY;
+  const oldKey = process.env.AI_GATEWAY_API_KEY;
   const oldSecret = process.env.TURNSTILE_SECRET_KEY;
   process.env.DEEPSEEK_PUBLIC_ENABLED = "true";
-  process.env.DEEPSEEK_API_KEY = "test-only";
+  process.env.AI_GATEWAY_API_KEY = "test-only";
   process.env.TURNSTILE_SECRET_KEY = "test-secret";
   return () => {
     for (const [name, value] of [
+      ["VERCEL_ENV", oldEnv],
       ["DEEPSEEK_PUBLIC_ENABLED", oldEnabled],
-      ["DEEPSEEK_API_KEY", oldKey],
+      ["AI_GATEWAY_API_KEY", oldKey],
       ["TURNSTILE_SECRET_KEY", oldSecret],
     ] as const) {
       if (value === undefined) delete process.env[name];
@@ -59,6 +62,18 @@ test("handshake fails closed on origin, missing token, invalid token and unavail
     (await POST(request({ Origin: "https://evil.example" }))).status,
     403,
   );
+  const missing = request({ "x-turnstile-token": "token" });
+  missing.headers.delete("Origin");
+  for (const input of [
+    missing,
+    request({ "Sec-Fetch-Site": "same-site", "x-turnstile-token": "token" }),
+    request({ "Sec-Fetch-Site": "cross-site", "x-turnstile-token": "token" }),
+  ]) {
+    const denied = await POST(input);
+    assert.equal(denied.status, 403);
+    assert.equal((await denied.json()).verificationRequired, false);
+  }
+  assert.equal(network.mock.callCount(), 0);
   assert.equal((await POST(request())).status, 403);
   assert.equal(
     (await POST(request({ "x-turnstile-token": "spent" }))).status,

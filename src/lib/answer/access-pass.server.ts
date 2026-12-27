@@ -1,8 +1,28 @@
 import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { ACCESS_TTL_SECONDS } from "./contract";
 
 export const ACCESS_COOKIE = "simweb_answer_access";
-export const ACCESS_TTL_SECONDS = 6 * 60 * 60;
+export { ACCESS_TTL_SECONDS };
+
+export function isSameOriginPost(request: Request): boolean {
+  const site = request.headers.get("sec-fetch-site");
+  return (
+    request.headers.get("origin") === new URL(request.url).origin &&
+    (site === null || site === "same-origin")
+  );
+}
+
+export function assessRisk(
+  request: Request,
+): "reused" | "challenged" | "skipped" {
+  const pass = readCookie(request, ACCESS_COOKIE);
+  if (pass !== undefined)
+    return verifyAccessPass(pass, new URL(request.url).hostname)
+      ? "reused"
+      : "challenged";
+  return request.headers.has("sec-fetch-site") ? "skipped" : "challenged";
+}
 
 type AccessClaims = { v: 1; host: string; exp: number };
 

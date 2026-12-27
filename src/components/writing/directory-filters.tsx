@@ -111,7 +111,8 @@ export function DirectoryFilters({
               <SelectTrigger id={`${kind}-${field}`} aria-label={title}>
                 <SelectValue>{query[field] ?? "All"}</SelectValue>
               </SelectTrigger>
-              <SelectContent className="min-w-56">
+              {/* INT-04: unrecognized filter values can be wider than the viewport. */}
+              <SelectContent className="max-w-[var(--radix-select-content-available-width)] min-w-56 [overflow-wrap:anywhere]">
                 <SelectItem value="all" textValue="All">
                   <span className="flex items-center justify-between gap-4">
                     <span>All</span>{" "}
@@ -243,7 +244,7 @@ export function DirectoryFilters({
               )}
               {query[field] &&
                 !values.some(({ value }) => value === query[field]) && (
-                  <p className="mt-2 px-2 text-footnote text-muted-foreground">
+                  <p className="mt-2 px-2 text-footnote text-muted-foreground [overflow-wrap:anywhere]">
                     No articles in “{query[field]}”. Select All to clear it.
                   </p>
                 )}

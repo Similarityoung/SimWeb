@@ -148,10 +148,14 @@ test("ordinary browsing omits redundant count/sort copy and restores reading foc
     .getByRole("heading", { level: 2 })
     .allTextContents();
 
-  await pagination.getByRole("link", { name: "Next", exact: true }).click();
+  await pagination
+    .getByRole("link", { name: "Next", exact: true })
+    .press("Enter");
   await expect(page).toHaveURL(/\/notes\?page=2$/);
   await expect(results(page).getByRole("link")).toHaveCount(10);
   const articleLink = results(page).getByRole("link").first();
+  await expect(articleLink).toBeFocused();
+  await expect(articleLink).toBeInViewport();
   const title = (await articleLink.textContent())?.trim();
   const href = await articleLink.getAttribute("href");
   expect(title).toBeTruthy();
@@ -227,6 +231,23 @@ test("real full-text search finds a body-only term, updates dynamic facets, and 
     titles,
   );
 });
+
+for (const name of ["Clear search", "Remove search"]) {
+  test(`Back restores the search and page after ${name}`, async ({ page }) => {
+    const url = `/notes?q=${encodeURIComponent(multiPageTerm)}&page=2`;
+    await page.goto(url);
+    await expect(page.getByRole("status")).toContainText("matching search");
+    await page.getByRole("button", { name, exact: true }).click();
+    await expect(page).toHaveURL("/notes");
+    await page.goBack();
+    await expect(page).toHaveURL(url);
+    await expect(page.getByRole("searchbox")).toHaveValue(multiPageTerm);
+    await expect(page.getByRole("status")).toContainText("matching search");
+    await page.goForward();
+    await expect(page).toHaveURL("/notes");
+    await expect(page.getByRole("searchbox")).toHaveValue("");
+  });
+}
 
 test("Categories and Tags cross-filter counts dynamically and combine with real search", async ({
   page,
@@ -665,6 +686,8 @@ test("full-text pages load only their results and restore a cold search after re
     Math.min(total - 10, 10),
   );
   const article = results(page).getByRole("link").first();
+  await expect(article).toBeFocused();
+  await expect(article).toBeInViewport();
   const title = (await article.textContent())?.trim();
   expect(firstTitles).not.toContain(title);
   await article.click();
@@ -683,6 +706,34 @@ test("full-text pages load only their results and restore a cold search after re
   });
   await expect(restored).toBeFocused();
   await expect(restored).toBeInViewport();
+});
+
+test("Back cancels a pending search page's scroll and focus change", async ({
+  page,
+}) => {
+  const url = `/notes?q=${encodeURIComponent(multiPageTerm)}`;
+  await page.goto(url);
+  const status = page.getByRole("status");
+  await expect(status).toContainText("matching search");
+  const next = page.getByRole("link", { name: "Next", exact: true });
+  const fragments = Promise.withResolvers<void>();
+  await page.route("**/pagefind/fragment/*.pf_fragment", async (route) => {
+    await fragments.promise;
+    await route.continue();
+  });
+  try {
+    await next.click();
+    await expect(status).toHaveText("Searching…");
+    await page.goBack();
+    await expect(page).toHaveURL(url);
+    await expect(status).toContainText("matching search");
+  } finally {
+    fragments.resolve();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+  await page.waitForLoadState("networkidle");
+  await expect(next).toBeInViewport();
+  await expect(results(page).getByRole("link").first()).not.toBeFocused();
 });
 
 test("a failed search index is explicit and a refresh recovers the real results", async ({

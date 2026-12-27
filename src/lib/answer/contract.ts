@@ -1,6 +1,7 @@
 export const MAX_QUESTION_LENGTH = 300;
 export const MAX_ANSWER_LENGTH = 1200;
 export const MAX_BODY_BYTES = 16 * 1024;
+export const ACCESS_TTL_SECONDS = 6 * 60 * 60;
 export const QUESTION_LENGTH_ERROR = `A question must contain between 1 and ${MAX_QUESTION_LENGTH} characters.`;
 
 export const topicQuestions = {
@@ -60,6 +61,8 @@ export const answerErrors = {
   unavailable:
     "AI answers are not available right now. You can still browse the collections in the menu.",
   limited: "Too many questions for now. Please wait a little and try again.",
+  budget:
+    "The AI answer budget has been reached. You can still browse the collections in the menu.",
   failed: "Could not finish this answer. Please try asking again.",
   invalid:
     "Invalid question or conversation context. Please clear the conversation and try again.",

@@ -16,7 +16,7 @@
 | 短历史     | 只发送上一轮成功完成的问答，以及最近一次实际展示的卡片 ID 和顺序。没有新卡片时保留原列表；有新列表时替换。指代不清就询问。                                                  |
 | 会话       | 页面保留完整会话；同标签页站内导航保留，刷新、清空或关闭标签页重置。不做持久化、长期记忆或滚动摘要。                                                                        |
 | 回答方式   | 四个入口与输入框统一调用模型，移除旧的预写回答与本地问答分流。system prompt 保持短小。                                                                                      |
-| 流式与 Bot | DeepSeek 关闭推理，不新增 think 阶段。保留普通加载反馈、真实流式 response，删除模拟分块和等待时长。Bot 动作由请求实际状态驱动。                                             |
+| 流式与 Bot | Gateway 目标模型关闭推理，不新增 think 阶段。保留普通加载反馈、真实流式 response，删除模拟分块和等待时长。Bot 动作由请求实际状态驱动。                                      |
 | 卡片       | 复用 ProjectCard / ArticleCard。标题、图标、链接来自真实目录；服务端验证引用。显示卡片不增加工具调用或第二次生成。                                                          |
 | 不可用情况 | 未启用、限流和调用失败时明确提示，不自动退回预设回答；公开目录仍可访问。                                                                                                    |
 
@@ -24,28 +24,29 @@
 
 ## 2. 技术选择与核验依据
 
-采用 Vercel AI SDK，继续直连 DeepSeek。复用 SDK 的 provider、结构化输出解析、UI Message Stream 和 React 会话状态，不自写 SSE 协议或不完整 JSON 解析器。
+采用 Vercel AI SDK 与 AI Gateway。复用 Gateway provider、结构化输出解析、UI Message Stream 和 React 会话状态，不自写 SSE 协议或不完整 JSON 解析器。
 
-| 依赖               | 用途                                | 2026-09-28 查询到的候选稳定版本 |
-| ------------------ | ----------------------------------- | ------------------------------- |
-| `ai`               | `streamText`、结构化输出、UI 消息流 | `7.0.118`                       |
-| `@ai-sdk/deepseek` | DeepSeek 请求适配与关闭推理参数     | `3.0.54`                        |
-| `@ai-sdk/react`    | `useChat`，消息、状态、取消及流接收 | `4.0.121`                       |
-| `zod`              | 请求、输出及自定义消息数据的 schema | `4.6.5`                         |
+| 依赖              | 用途                                                | 2026-09-28 查询到的候选稳定版本 |
+| ----------------- | --------------------------------------------------- | ------------------------------- |
+| `ai`              | `streamText`、结构化输出、UI 消息流                 | `7.0.118`                       |
+| `@ai-sdk/gateway` | AI Gateway 请求适配、OIDC 与 DeepSeek provider 锁定 | `4.0.96`                        |
+| `@vercel/oidc`    | Vercel OIDC 运行期凭据                              | `3.2.0`                         |
+| `@ai-sdk/react`   | `useChat`，消息、状态、取消及流接收                 | `4.0.121`                       |
+| `zod`             | 请求、输出及自定义消息数据的 schema                 | `4.6.5`                         |
 
 以上版本已核对 npm 官方发布包：`@ai-sdk/react@4.0.121` 精确依赖 `ai@7.0.118`，provider / provider-utils 版本相容；Node >=22、React peer 声明与本站 Node >=22、React 19.3 的声明兼容。实现已安装并锁定这一组版本，使用真实 provider 和 SDK 对受控上游完成运行集成验证；不混用旧版 AI SDK 示例中的返回属性、回调名或实验接口。
 
 一手依据：
 
-- [AI SDK DeepSeek provider](https://ai-sdk.dev/providers/ai-sdk-providers/deepseek)：直接使用 DeepSeek API，支持 `thinking.type: disabled`。
+- [AI SDK Gateway](https://ai-sdk.dev/providers/ai-sdk-providers/ai-gateway)：使用项目 OIDC，固定 DeepSeek provider，支持 `thinking.type: disabled`。
 - [结构化输出](https://ai-sdk.dev/docs/ai-sdk-core/generating-structured-data)：使用 schema 及 SDK 解析后的增量对象和最终输出。具体流对象属性以锁定版本的类型为准。
 - [useChat](https://ai-sdk.dev/docs/reference/ai-sdk-ui/use-chat)：消息、submitted / streaming / ready / error 状态、停止和结束回调。
 - [Transport](https://ai-sdk.dev/docs/ai-sdk-ui/transport)：可通过请求准备函数替换请求体，避免默认上传全部 messages。
 - [自定义数据流](https://ai-sdk.dev/docs/ai-sdk-ui/streaming-data)：用固定 ID 的 `data-*` 消息部分更新业务数据。
-- [DeepSeek Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/)：推理开关与 stream 分开配置；JSON 模式不能替代本站的 schema 和 ID 校验。
+- [Vercel AI Gateway provider options](https://vercel.com/docs/ai-gateway/models-and-providers/provider-options)：使用 `gateway.only` 约束 provider，JSON 模式不能替代本站的 schema 和 ID 校验。
 - 本地 Next 文档 `node_modules/next/dist/docs/01-app/01-getting-started/15-route-handlers.md` 及 `05-server-and-client-components.md`：HTTP 路由用 Web Request / Response，正文读取与密钥仅在服务端。
 
-模型继续使用当前 `deepseek-flash`，显式关闭推理。每次交互只做一次生成；关闭 SDK 自动重试，不配置自动续写、工具循环或模型降级。异常交由访客显式重试。
+当前实现通过 Vercel AI Gateway 请求 `deepseek/deepseek-v4.1-flash`，固定 `only: ["deepseek"]`、关闭推理、关闭 SDK 自动重试，不配置自动续写、工具循环、模型降级或直连回退。402、429、503 与其他模型错误映射为固定安全提示，交由访客显式重试。
 
 手写 system prompt 保持短小，但 DeepSeek provider 会为 JSON 模式将输出 schema 注入 system 消息；真实输入还包含这部分 token，费用记录不能只统计手写提示词。
 
@@ -137,7 +138,7 @@ lastShownReferences   [{ type: project | article, id }, ...]，保留原始展�
 
 模型范围限制通过资料隔离、短提示词和明确的拒答验收约束。Schema / 引用校验只能验证结构和引用，不等于证明自然语言一定正确；不能在审阅或测试报告中声称提示词提供绝对保证。
 
-上述终态行为已核对锁定候选版本的源码：[UI stream 创建](https://unpkg.com/ai@7.0.118/src/ui-message-stream/create-ui-message-stream.ts)、[服务端 outcome](https://unpkg.com/ai@7.0.118/src/ui-message-stream/handle-ui-message-stream-finish.ts)、[客户端结束回调](https://unpkg.com/ai@7.0.118/src/ui/chat.ts)、[结构化输出](https://unpkg.com/ai@7.0.118/src/generate-text/output.ts)、[生成流](https://unpkg.com/ai@7.0.118/src/generate-text/stream-text.ts)。Schema 注入依据为 [DeepSeek 消息转换](https://unpkg.com/@ai-sdk/deepseek@3.0.54/src/chat/convert-to-deepseek-chat-messages.ts)。
+上述终态行为已核对锁定候选版本的源码：[UI stream 创建](https://unpkg.com/ai@7.0.118/src/ui-message-stream/create-ui-message-stream.ts)、[服务端 outcome](https://unpkg.com/ai@7.0.118/src/ui-message-stream/handle-ui-message-stream-finish.ts)、[客户端结束回调](https://unpkg.com/ai@7.0.118/src/ui/chat.ts)、[结构化输出](https://unpkg.com/ai@7.0.118/src/generate-text/output.ts)、[生成流](https://unpkg.com/ai@7.0.118/src/generate-text/stream-text.ts)。Schema 注入依据为 AI Gateway 对目标 DeepSeek 模型的结构化输出适配。
 
 ## 7. HTTP、异常和会话生命周期
 
@@ -153,7 +154,7 @@ lastShownReferences   [{ type: project | article, id }, ...]，保留原始展�
 - 随文字更新不强制滚回当前问题。仅在新轮开始定位到新问题；用户仍在底部时跟随输出，主动上滚后不抢位置。保留现有阅读返回滚动恢复与减少动态效果支持。
 - 视觉流式与读屏播报分开：删除当前重复的全文 aria-live / 隐藏全文组合，不按每个增量重读整段；以普通加载状态、最终完整回答及错误作为播报时点，验证键盘与屏幕阅读器可访问性。
 
-现有外部限流以 `docs/ai-answer-setup.md` 为已记录配置：主域名 10 秒一次、Vercel 直连 10 分钟六次，尚未重新核验线上。统一模型调用后快捷入口也消耗额度，真实连续追问必须在上线前核验；本计划不自动修改 WAF、部署或账户余额。该检查影响上线，不阻止本地功能与模拟流验证。
+当前 issue #15 采用单条 Vercel WAF 规则共享 `POST /api/answer` 与 PR #18 的 `POST /api/weather`，同区域按 IP 50 次/10 分钟，排除握手路由。Owner 负责平台规则、OIDC、$1/天预算与上线核验，本计划不修改线上控制台。
 
 ## 8. 文件迁移清单
 
@@ -213,17 +214,17 @@ lastShownReferences   [{ type: project | article, id }, ...]，保留原始展�
 
 同时补充了回答与历史同源长度上限、公开内容快照及撤稿引用校验、流式读屏、schema 的实际输入开销，以及清空后的回调隔离。
 
-审阅时列出的实施验证项包括：锁定 SDK 的运行集成，Next dev / production 的取消贯通，清空竞态，真实模型的拒答与事实依据，小屏及读屏体验。实际验证结果见下节，审阅本身没有替代这些检查。
+审阅时列出的实施验证项包括：锁定 SDK 的运行集成，Next dev / production 的取消贯通，清空竞态，真实模型的拒答与事实依据，小屏及读屏体验，以及本次 Gateway、Turnstile 和 WAF fixture。实际验证结果见下节，审阅本身没有替代线上检查。
 
-2026-09-28 的计划审阅阶段仅新增文档，未修改业务代码或依赖。2026-09-29 在用户授权实现后按下述记录落地。
+2026-09-28 的计划审阅阶段仅新增文档，未修改业务代码或依赖。2026-09-29 在用户授权实现后按下述记录落地。issue #15 的 Gateway、异常触发资格和观测扩展记录在独立 PR。
 
 ## 12. 实施与验收记录（2026-09-29）
 
-- 已锁定四个依赖版本，完成 answer/schema、context、service 与 HTTP route 分工。公开简介复用 site 配置，项目摘要保持唯一来源，文章检索和摘录复用原模块。
+- 已锁定 AI SDK Gateway、OIDC、React 与 Zod 依赖版本，完成 answer/schema、context、service 与 HTTP route 分工。公开简介复用 site 配置，项目摘要保持唯一来源，文章检索和摘录复用原模块。
 - 已统一全部入口、短请求和 SDK UI 流；删除预写分流、分类轮选和模拟播放。新增 `_home/conversation.ts` 集中 SDK Chat、成功判定及短历史投影，Hook 只持有会话实例并订阅；清空通过替换实例隔离旧回调。
 - `npm run check` 通过：ESLint、TypeScript、52 个模块测试及生产构建。最终新增/调整的测试另复查，`npm run typecheck`、`npm run format:check` 和 `git diff --check` 通过。
 - 桌面/移动端完整回归先发现 14 项旧测试仍依赖预写答案，改用 SDK 流夹具后全部复测通过；加上滚动回归，累计 120 项通过、2 项触屏不适用的 hover 测试按原规则跳过。流式、清空、导航保留、错误不入历史、卡片完成门槛和 Bot 行为均覆盖。
 - Next dev / production 分别通过受控本地上游验证正常 HTTP→SDK→UI 流，以及取消请求后上游连接关闭；没有为测试增加生产路由或启用后台消费。SDK 单元测试也覆盖错误后正常终态、截断、非法引用、UTF-8/JSON 跨块和不重试。
 - 实际检查桌面与 390px 小屏；卡片、输入区与滚动无横向溢出。页面只有一个最终回答的 live region，增量文字不逐块重复全文；已验证键盘流程和语义结构，未做真实屏幕阅读器设备试听。
-- 本地开发服务可在 `http://localhost:3000` 查看。随后按用户授权配置 `.env.local` 并完成三次真实模型问答：Notes 流式显示五张卡片、“第二篇”正确读取《评估与观测》、天气问题拒答且无卡片。配置和具体验证范围见 [AI 问答设置](ai-answer-setup.md)。密钥被 Git 忽略；没有改动线上 WAF/部署。
+- 本地开发服务可在 `http://localhost:3000` 查看。随后按用户授权配置 `.env.local` 并完成三次直连 DeepSeek 模型问答（迁移前历史记录）：Notes 流式显示五张卡片、“第二篇”正确读取《评估与观测》、天气问题拒答且无卡片。配置和具体验证范围见 [AI 问答设置](ai-answer-setup.md)。密钥被 Git 忽略；没有改动线上 WAF/部署。
 - 真实模型效果仍有待完善：本次 Notes 引导文字偏向项目经历，未逐项介绍所选笔记；About、Projects、闲鱼职责、通用编码和提示词注入未做专项验收。此次未采集 API usage，未报告精确 token 或费用。
