@@ -3,14 +3,21 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { questionTextOf, type Question } from "@/lib/answer/schema";
-import { createConversation, exchanges } from "./conversation";
+import {
+  createAnswerTransport,
+  createConversation,
+  exchanges,
+} from "./conversation";
 import type { PublicCatalog } from "./types";
 
 export function useConversation(
   catalog: PublicCatalog,
   getToken: (signal?: AbortSignal | null) => Promise<string>,
 ) {
-  const [chat, setChat] = useState(() => createConversation(catalog, getToken));
+  const [transport] = useState(() => createAnswerTransport(getToken));
+  const [chat, setChat] = useState(() =>
+    createConversation(catalog, transport),
+  );
   const state = useChat({ chat });
   useEffect(
     () => () => {
@@ -33,8 +40,8 @@ export function useConversation(
   const clear = useCallback(() => {
     void chat.stop();
     // Each session owns its Chat. Late callbacks only mutate the retired instance.
-    setChat(createConversation(catalog, getToken));
-  }, [catalog, chat, getToken]);
+    setChat(createConversation(catalog, transport));
+  }, [catalog, chat, transport]);
   return {
     messages,
     pending: state.status === "submitted" || state.status === "streaming",

@@ -109,9 +109,13 @@ Projects 目录由 `ProjectDirectory` 用单列列表装配 `ProjectCard` 的 `d
 
 `lib/answer/schema.ts` 用 Zod 定义两端契约与标准入口问题。`context.server.ts` 在一次公开快照上完成最新加随机选择、关键词检索、指代定位和候选引用校验；个人简介与全部项目常驻上下文，普通正文最多三篇，每篇 900 字符。`writing/search.server.ts` 仍拥有排序和摘录算法。无文章命中不提前拒绝个人/项目问题。ID、唯一标题、明确序号及唯一对象指代可以定位；其他承接问题要求澄清。
 
-`service.server.ts` 负责短提示词及一次 `streamText + Output.object`，使用 `@ai-sdk/deepseek` 直连，关闭推理、重试和自动续写。它把 SDK 已解析的部分对象映射为固定 ID 的 `data-answer`，不手写 SSE 或部分 JSON 解析。最终必须没有上游错误、finishReason 为 stop、schema 与候选引用均有效，才发 complete 与正常 finish；错误事件后出现合法 JSON/stop 仍失败。总超时 30 秒与 request.signal 共同传递给上游。路由只完成 HTTP 检查、调用服务和返回 SDK UI 流。
+`service.server.ts` 负责短提示词及一次 `streamText + Output.object`，通过 Vercel AI Gateway 请求 `deepseek/deepseek-v4.1-flash`，`gateway.only` 仅允许 `deepseek`。关闭 thinking、自动重试、续写和直连回退。它把 SDK 已解析的部分对象映射为固定 ID 的 `data-answer`，不手写 SSE 或部分 JSON 解析。最终必须没有上游错误、finishReason 为 stop、schema 与候选引用均有效，才发 complete 与正常 finish；错误事件后出现合法 JSON/stop 仍失败。总超时 30 秒与 request.signal 共同传递给上游。路由只完成 HTTP 检查、调用服务和返回 SDK UI 流。
 
-访问资格由 `/api/answer/access` 握手路由负责：缺少资格时单独进行 Turnstile Siteverify，成功后签发固定六小时、hostname 绑定的 HMAC Cookie；`/api/answer` 只校验签名及过期时间，再决定是否建立模型流。Cookie 固定到期、不滑动续期、不使用共享存储；无效或缺失时返回 403，模型调用数为零。HMAC 使用现有 Turnstile secret，轮换 secret 会使已有资格失效。Cookie 是可复制 bearer 凭据，不能提供即时撤销、身份绑定或精确共享额度；仍依赖边缘限流防止费用滥用。握手路由与模型路由分离，避免首次验证和验证后的问答重发被同一 `/api/answer` 规则混淆。线上 Cloudflare 与 Vercel 规则仍须在部署前核验，文档中的历史值不视为当前事实。依据 [Cloudflare Siteverify](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/) 与 [Vercel WAF 限流](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting)。
+问答和握手两个 POST 均要求 `Origin` 存在且等于请求 URL 的 origin，`Sec-Fetch-Site` 存在时必须为 `same-origin`，违反条件的请求直接收到 403 和 `verificationRequired: false`。正常同源首访直接提问。携带无效或过期 Cookie，或缺少 Fetch Metadata 且无有效 Cookie 时，`assessRisk` 让问答路由在模型启动前返回 403 与 `verificationRequired: true`。握手 POST 仅接收一次性 Turnstile token，Siteverify 成功后签发六小时、hostname 绑定且固定到期的 HttpOnly HMAC Cookie。握手 GET 仅查询资格（204 或 401）。签名复用 Turnstile secret，轮换使旧凭据失效。凭据可复制，边缘按 IP 限流。
+
+`_home/conversation.ts` 在标签页内复用 transport，保留最近两次提交时间与本次握手的本地到期提示。60 秒内第 3 次及后续请求在没有已知有效资格时先 GET 查询，401 才握手。仅收到问答流建立前的显式验证挑战时才可握手并重放原提交一次，主动握手与被动握手共享这一次机会。取消、网络错误、普通 403、402、429、5xx 和流内错误均结束本轮。错误提示沿用 [STATE-01](design/rules.md)，区分额度耗尽、限流与服务不可用。
+
+`telemetry.server.ts` 为每次进入问答路由的 POST 同步写一条脱敏 `ai_request` JSON，记录验证和限流决策、耗时、首段非空文字耗时、用量、费用与结果。SDK `onEnd` 仅提取指标。观测异常独立处理，失败时不等待 usage。WAF 在函数外执行，429 由 Firewall Traffic 核验。Owner 需在控制台配置一条按区域和 IP 共享的固定窗口规则，精确匹配 `POST /api/answer` 和 `POST /api/weather`（PR #18 合并后核验），合计 50 次/10 分钟，排除 `/api/answer/access`。后续模型接口加入同一规则。预算、OIDC 和验证步骤见[上线清单](design/ai-request-limits-plan.md#6-上线与验证清单)。
 
 `_home/conversation.ts` 创建 SDK Chat，使用 DefaultChatTransport 将完整消息投影成短请求。只有完整业务结果、正常 stop 且无 error/abort/disconnect 才确认成功；卡片从公开目录解析，未完成结果没有卡片，也不进入短历史。`use-conversation.ts` 在共享根布局 Provider 内使用 useChat 订阅这唯一消息源，视图消息是派生结果，不另存一份会话。清空停止并替换 Chat 实例，旧回调只能影响旧实例；卸载停止请求。
 
@@ -182,7 +186,7 @@ URL 是已提交条件的事实源，草稿不覆盖历史导航。原生 Histor
 - 服务端给首页传递的是可序列化的公开摘要，不传正文、文件路径或草稿；模型只收到本次选中的文章资料。
 - `article-card.tsx` 只依赖公开数据类型、基础组件和链接组件，可供首页交互与服务端目录共同使用。
 - 文章打开动效由 `article-transition.tsx` 的小型客户端入口与服务端 `article-reader.tsx` 的标题区共享 React ViewTransition 名称；只给实际点击的卡片命名，避免会话中重复文章冲突。文章与项目卡片采用 stretched-link 结构（`<article>` 为根、标题内放 `<Link>` / `<a>` 并以 `::after` 扩展整卡点击区），满足 WCAG 2.5.3 且正文解析仍在服务端；`article-reader.tsx` 同时剔除与 frontmatter `title` 完全重复的首行 Markdown `# ` 标题。浏览器不支持视图过渡或用户要求减少动态效果时直接导航。依据 [Next.js 视图过渡指南](https://nextjs.org/docs/app/guides/view-transitions) 与 [WCAG 2.5.3 Label in Name](https://www.w3.org/WAI/WCAG21/Understanding/label-in-name.html)。
-- `lib/answer/contract.ts` 持有零依赖的共享常量与类型，`lib/answer/schema.ts` 在此基础上定义 Zod 校验；根布局 `ConversationProvider` 与静态目录/阅读页不导入 `ai` / `@ai-sdk/react` / `zod`，访问首页后按需加载 `conversation-runtime.tsx`，Turnstile `<Script>` 仅在 `/api/answer/access` 返回 401 需要验证时按需挂载。
+- `lib/answer/contract.ts` 持有零依赖的共享常量与类型，`lib/answer/schema.ts` 在此基础上定义 Zod 校验；根布局 `ConversationProvider` 与静态目录/阅读页不导入 `ai` / `@ai-sdk/react` / `zod`，访问首页后按需加载 `conversation-runtime.tsx`，Turnstile `<Script>` 仅在问答路由明确要求验证或连发资格查询返回 401 时挂载。
 - 不用一个混合导出的 `index.ts` 同时暴露内容查询、正文解析与客户端卡片。服务端查询入口与浏览器可用入口保持明确分离。
 - `globals.css` 仅保留主题定义、基础样式、全站容器 utility 和必要关键帧。业务布局使用 Tailwind，shadcn 提供基础组件，不承担问答或内容规则。
 

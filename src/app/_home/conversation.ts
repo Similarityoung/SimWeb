@@ -1,5 +1,6 @@
 import { Chat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
+import { ACCESS_TTL_SECONDS } from "@/lib/answer/contract";
 import {
   answerDataSchema,
   answerErrors,
@@ -20,6 +21,8 @@ function responseError(status: number): Error {
   switch (status) {
     case 400:
       return new Error(answerErrors.invalid);
+    case 402:
+      return new Error(answerErrors.budget);
     case 403:
       return new Error(answerErrors.verification);
     case 429:
@@ -79,12 +82,31 @@ export function shortRequest(
   };
 }
 
-export function createConversation(
-  catalog: PublicCatalog,
+async function verificationRequired(response: Response) {
+  if (response.status !== 403) return false;
+  const body: unknown = await response.json().catch(() => null);
+  return (
+    body !== null &&
+    typeof body === "object" &&
+    "verificationRequired" in body &&
+    body.verificationRequired === true
+  );
+}
+
+// Keep only timing hints for this tab, independently of the clearable transcript.
+export function createAnswerTransport(
   getToken: (signal?: AbortSignal | null) => Promise<string>,
   fetcher: typeof fetch = fetch,
 ) {
-  async function ensureAccess(signal?: AbortSignal | null) {
+  const recent: number[] = [];
+  let verifiedUntil = 0;
+
+  async function needsHandshake(signal?: AbortSignal | null) {
+    const now = Date.now();
+    recent.push(now);
+    if (recent.length < 3) return false;
+    const oldest = recent.shift()!;
+    if (now - oldest >= 60_000 || now < verifiedUntil) return false;
     const status = await fetcher("/api/answer/access", {
       method: "GET",
       credentials: "same-origin",
@@ -92,8 +114,14 @@ export function createConversation(
       signal,
     });
     signal?.throwIfAborted();
-    if (status.status === 204) return;
-    if (status.status !== 401) throw responseError(status.status);
+    if (status.status === 204) return false;
+    if (status.status === 401) return true;
+    throw responseError(status.status);
+  }
+
+  async function verify(signal?: AbortSignal | null) {
+    signal?.throwIfAborted();
+    verifiedUntil = 0;
     const token = await getToken(signal);
     signal?.throwIfAborted();
     const handshake = await fetcher("/api/answer/access", {
@@ -103,8 +131,39 @@ export function createConversation(
       headers: { "x-turnstile-token": token },
       signal,
     });
-    if (!handshake.ok) throw responseError(handshake.status);
+    signal?.throwIfAborted();
+    if (handshake.status !== 204) throw responseError(handshake.status);
+    verifiedUntil = Date.now() + ACCESS_TTL_SECONDS * 1000;
   }
+
+  return new DefaultChatTransport<AnswerMessage>({
+    api: "/api/answer",
+    credentials: "same-origin",
+    prepareSendMessagesRequest: ({ messages }) => ({
+      body: shortRequest(messages),
+    }),
+    fetch: async (url, init) => {
+      const signal = init?.signal;
+      signal?.throwIfAborted();
+      const proactive = await needsHandshake(signal);
+      if (proactive) await verify(signal);
+      signal?.throwIfAborted();
+      let response = await fetcher(url, init);
+      if (!proactive && (await verificationRequired(response))) {
+        await verify(signal);
+        signal?.throwIfAborted();
+        response = await fetcher(url, init);
+      }
+      if (!response.ok) throw responseError(response.status);
+      return response;
+    },
+  });
+}
+
+export function createConversation(
+  catalog: PublicCatalog,
+  transport: DefaultChatTransport<AnswerMessage>,
+) {
   function mark(outcome: "success" | "failed", error?: string) {
     const current = chat.messages.findLast((m) => m.role === "user");
     if (!current?.metadata) return;
@@ -120,22 +179,7 @@ export function createConversation(
   }
   const chat = new Chat<AnswerMessage>({
     dataPartSchemas: answerPartSchemas,
-    transport: new DefaultChatTransport({
-      api: "/api/answer",
-      prepareSendMessagesRequest: ({ messages }) => ({
-        body: shortRequest(messages),
-      }),
-      fetch: async (url, init) => {
-        await ensureAccess(init?.signal);
-        init?.signal?.throwIfAborted();
-        const response = await fetcher(url, {
-          ...init,
-          credentials: "same-origin",
-        });
-        if (!response.ok) throw responseError(response.status);
-        return response;
-      },
-    }),
+    transport,
     onError: (error) =>
       mark(
         "failed",

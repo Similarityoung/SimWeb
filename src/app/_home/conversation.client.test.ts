@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createUIMessageStream, createUIMessageStreamResponse } from "ai";
-import { createConversation, exchanges, shortRequest } from "./conversation";
+import {
+  createAnswerTransport,
+  createConversation,
+  exchanges,
+  shortRequest,
+} from "./conversation";
 import {
   answerRequestSchema,
   answerErrors,
@@ -57,6 +62,10 @@ const response = (value: Answer, finish = true) =>
       },
     }),
   });
+function conversation(getToken: () => Promise<string>, fetcher: typeof fetch) {
+  return createConversation(catalog, createAnswerTransport(getToken, fetcher));
+}
+
 const authorized =
   (fetcher: typeof fetch): typeof fetch =>
   async (url, init) =>
@@ -66,8 +75,7 @@ const authorized =
 
 test("Chat consumes SDK UI protocol, retains transcript but sends only the bounded successful history", async () => {
   const requests: AnswerRequest[] = [];
-  const chat = createConversation(
-    catalog,
+  const chat = conversation(
     async () => "test-token",
     authorized(async (_url, init) => {
       requests.push(answerRequestSchema.parse(JSON.parse(String(init?.body))));
@@ -105,11 +113,7 @@ for (const [label, fetcher] of [
   ["HTTP 429", async () => new Response("private", { status: 429 })],
 ] as const)
   test(`incomplete client messages cannot show cards or enter history: ${label}`, async () => {
-    const chat = createConversation(
-      catalog,
-      async () => "test-token",
-      authorized(fetcher),
-    );
+    const chat = conversation(async () => "test-token", authorized(fetcher));
     await chat.sendMessage(message);
     const exchange = exchanges(chat.messages)[0];
     assert.equal(exchange.complete, false);
@@ -120,8 +124,7 @@ for (const [label, fetcher] of [
 
 test("clearing into a new Chat isolates late callbacks from a cancelled session", async () => {
   let finish!: () => void;
-  const old = createConversation(
-    catalog,
+  const old = conversation(
     async () => "test-token",
     authorized(async () =>
       createUIMessageStreamResponse({
@@ -150,8 +153,7 @@ test("clearing into a new Chat isolates late callbacks from a cancelled session"
   const sending = old.sendMessage(message);
   while (!finish) await new Promise((resolve) => setImmediate(resolve));
   await old.stop();
-  const fresh = createConversation(
-    catalog,
+  const fresh = conversation(
     async () => "test-token",
     authorized(async () => response(answer)),
   );
@@ -163,147 +165,235 @@ test("clearing into a new Chat isolates late callbacks from a cancelled session"
   assert.equal(exchanges(old.messages)[0].complete, false);
 });
 
-test("first submission performs one isolated Turnstile handshake before one answer request", async () => {
-  let qualified = false;
+const challenge = () =>
+  Response.json({ verificationRequired: true }, { status: 403 });
+const posted = "POST /api/answer";
+const checked = "GET /api/answer/access";
+const verified = "POST /api/answer/access";
+
+test("first visit sends directly, third submission in a minute checks access and reuses the handshake", async () => {
   const calls: string[] = [];
-  const chat = createConversation(
-    catalog,
+  const chat = conversation(
     async () => "single-use-turnstile-token",
     async (url, init) => {
-      calls.push(`${init?.method ?? "GET"} ${url}`);
-      if (String(url).endsWith("/api/answer/access")) {
-        if (init?.method === "POST") {
-          assert.equal(
-            new Headers(init.headers).get("x-turnstile-token"),
-            "single-use-turnstile-token",
-          );
-          qualified = true;
-          return new Response(null, { status: 204 });
-        }
-        return new Response(null, { status: qualified ? 204 : 401 });
+      const call = `${init?.method} ${url}`;
+      calls.push(call);
+      const token = new Headers(init?.headers).get("x-turnstile-token");
+      if (call === checked) return new Response(null, { status: 401 });
+      if (call === verified) {
+        assert.equal(token, "single-use-turnstile-token");
+        return new Response(null, { status: 204 });
       }
-      assert.equal(qualified, true);
-      assert.equal(new Headers(init?.headers).has("x-turnstile-token"), false);
+      assert.equal(token, null);
       return response(answer);
     },
   );
-  await chat.sendMessage(message);
-  await chat.sendMessage({
-    ...message,
-    metadata: { question: { type: "text", text: "another" } },
-  });
-  assert.deepEqual(calls, [
-    "GET /api/answer/access",
-    "POST /api/answer/access",
-    "POST /api/answer",
-    "GET /api/answer/access",
-    "POST /api/answer",
-  ]);
+  for (let i = 0; i < 4; i++) await chat.sendMessage(message);
+  assert.deepEqual(calls, [posted, posted, checked, verified, posted, posted]);
+  assert.ok(exchanges(chat.messages).every((m) => m.complete));
 });
 
-test("cancelling during access qualification prevents the handshake and answer request from continuing", async () => {
-  let started!: () => void;
-  let access!: (response: Response) => void;
-  const accessStarted = new Promise<void>((resolve) => (started = resolve));
-  const accessResponse = new Promise<Response>((resolve) => (access = resolve));
+test("the rolling window drops submissions at 60 seconds and a valid pass skips the widget", async (t) => {
   const calls: string[] = [];
-  const chat = createConversation(
-    catalog,
-    async () => "unused-token",
-    async (url) => {
-      calls.push(String(url));
-      started();
-      return accessResponse;
+  let now = 0;
+  t.mock.method(Date, "now", () => now);
+  const chat = conversation(
+    async () => assert.fail(),
+    async (url, init) => {
+      const call = `${init?.method} ${url}`;
+      calls.push(call);
+      if (call === checked) return new Response(null, { status: 204 });
+      return response(answer);
     },
   );
-  const sending = chat.sendMessage(message);
-  await accessStarted;
-  await chat.stop();
-  access(new Response(null, { status: 401 }));
-  await sending;
-  assert.deepEqual(calls, ["/api/answer/access"]);
-  assert.equal(exchanges(chat.messages)[0].complete, false);
+  for (now of [0, 1, 60_000, 60_000]) await chat.sendMessage(message);
+  assert.deepEqual(calls, [posted, posted, posted, checked, posted]);
 });
 
-for (const [stage, status, expected] of [
-  ["check", 429, answerErrors.limited],
-  ["check", 503, answerErrors.unavailable],
-  ["handshake", 403, answerErrors.verification],
-] as const)
-  test(`access ${stage} failure ${status} never sends an answer or retries`, async () => {
+for (const repeatChallenge of [false, true])
+  test(`an explicit 403 replays the identical submission once, repeat challenge = ${repeatChallenge}`, async () => {
+    const requests: RequestInit[] = [];
     const calls: string[] = [];
-    const chat = createConversation(
-      catalog,
-      async () => "test-token",
+    const chat = conversation(
+      async () => "token",
       async (url, init) => {
-        calls.push(`${init?.method} ${url}`);
-        return new Response(null, {
-          status:
-            stage === "handshake" && init?.method === "GET" ? 401 : status,
-        });
+        const call = `${init?.method} ${url}`;
+        calls.push(call);
+        if (call === verified) return new Response(null, { status: 204 });
+        requests.push(init!);
+        return requests.length === 1 || repeatChallenge
+          ? challenge()
+          : response(answer);
       },
     );
     await chat.sendMessage(message);
-    assert.equal(calls.length, stage === "check" ? 1 : 2);
-    assert.ok(calls.every((call) => call.endsWith("/api/answer/access")));
-    assert.equal(exchanges(chat.messages)[0].error, expected);
-    assert.equal(chat.messages.filter((m) => m.role === "user").length, 1);
+    assert.deepEqual(calls, [posted, verified, posted]);
+    assert.equal(requests[0].body, requests[1].body);
+    assert.equal(requests[0].signal, requests[1].signal);
+    assert.equal(exchanges(chat.messages).length, 1);
+    assert.equal(exchanges(chat.messages)[0].complete, !repeatChallenge);
+    if (repeatChallenge)
+      assert.equal(
+        exchanges(chat.messages)[0].error,
+        answerErrors.verification,
+      );
   });
 
-test("cancelling while Turnstile is pending ignores a late token", async () => {
-  let started!: () => void;
-  let complete!: (token: string) => void;
-  const ready = new Promise<void>((resolve) => (started = resolve));
-  const token = new Promise<string>((resolve) => (complete = resolve));
+test("a proactive handshake consumes the only attempt even if the server challenges again", async () => {
   const calls: string[] = [];
-  const chat = createConversation(
-    catalog,
-    async () => {
-      started();
-      return token;
-    },
-    async (url) => {
-      calls.push(String(url));
-      return new Response(null, { status: 401 });
+  const chat = conversation(
+    async () => "token",
+    async (url, init) => {
+      const call = `${init?.method} ${url}`;
+      calls.push(call);
+      if (call === checked) return new Response(null, { status: 401 });
+      if (call === verified) return new Response(null, { status: 204 });
+      return calls.length <= 2 ? response(answer) : challenge();
     },
   );
-  const sending = chat.sendMessage(message);
-  await ready;
-  await chat.stop();
-  complete("late-token");
-  await sending;
-  assert.deepEqual(calls, ["/api/answer/access"]);
-  assert.equal(exchanges(chat.messages)[0].complete, false);
+  for (let i = 0; i < 3; i++) await chat.sendMessage(message);
+  assert.deepEqual(calls, [posted, posted, checked, verified, posted]);
+  assert.equal(exchanges(chat.messages)[2].error, answerErrors.verification);
 });
 
-for (const stage of ["check", "handshake"] as const)
-  test(`cancelling during access ${stage} ignores a late success`, async () => {
-    let started!: () => void;
-    let complete!: (response: Response) => void;
-    const ready = new Promise<void>((resolve) => (started = resolve));
-    const pending = new Promise<Response>((resolve) => (complete = resolve));
+for (const [label, reply, expected] of [
+  [
+    "plain 403",
+    () => new Response("Forbidden", { status: 403 }),
+    answerErrors.verification,
+  ],
+  [
+    "hard denial",
+    () => Response.json({ verificationRequired: false }, { status: 403 }),
+    answerErrors.verification,
+  ],
+  [
+    "invalid signal",
+    () => Response.json({ verificationRequired: "true" }, { status: 403 }),
+    answerErrors.verification,
+  ],
+  [
+    "WAF 429",
+    () => new Response("PRIVATE", { status: 429 }),
+    answerErrors.limited,
+  ],
+  [
+    "budget 402",
+    () => new Response(null, { status: 402 }),
+    answerErrors.budget,
+  ],
+  ["503", () => new Response(null, { status: 503 }), answerErrors.unavailable],
+  ["502", () => new Response(null, { status: 502 }), answerErrors.failed],
+  [
+    "network error",
+    () => {
+      throw new Error("PRIVATE");
+    },
+    answerErrors.failed,
+  ],
+  [
+    "stream error",
+    () =>
+      createUIMessageStreamResponse({
+        stream: createUIMessageStream<AnswerMessage>({
+          execute: ({ writer }) => {
+            writer.write({ type: "start" });
+            writer.write({ type: "error", errorText: answerErrors.budget });
+          },
+        }),
+      }),
+    answerErrors.budget,
+  ],
+] as const)
+  test(`${label} ends the submission without a handshake or retry`, async () => {
     const calls: string[] = [];
-    const chat = createConversation(
-      catalog,
-      async () => "test-token",
+    const chat = conversation(
+      async () => assert.fail(),
       async (url, init) => {
         calls.push(`${init?.method} ${url}`);
-        if (stage === "handshake" && init?.method === "GET")
-          return new Response(null, { status: 401 });
-        started();
-        return pending;
+        return reply();
       },
     );
-    const sending = chat.sendMessage(message);
-    await ready;
-    await chat.stop();
-    complete(new Response(null, { status: 204 }));
-    await sending;
+    await chat.sendMessage(message);
+    assert.deepEqual(calls, [posted]);
+    const exchange = exchanges(chat.messages)[0];
+    assert.equal(exchange.error, expected);
+    assert.equal(exchange.complete, false);
+    assert.equal(exchange.answer, undefined);
+  });
+
+for (const [stage, status, expected] of [
+  [checked, 429, answerErrors.limited],
+  [checked, 503, answerErrors.unavailable],
+  [verified, 403, answerErrors.verification],
+  [verified, 503, answerErrors.unavailable],
+] as const)
+  test(`${stage} failure ${status} prevents generation`, async () => {
+    const calls: string[] = [];
+    const chat = conversation(
+      async () => "token",
+      async (url, init) => {
+        const call = `${init?.method} ${url}`;
+        calls.push(call);
+        if (call === posted) return response(answer);
+        return new Response(null, { status: stage === call ? status : 401 });
+      },
+    );
+    for (let i = 0; i < 3; i++) await chat.sendMessage(message);
     assert.deepEqual(
       calls,
-      stage === "check"
-        ? ["GET /api/answer/access"]
-        : ["GET /api/answer/access", "POST /api/answer/access"],
+      stage === checked
+        ? [posted, posted, checked]
+        : [posted, posted, checked, verified],
     );
-    assert.equal(exchanges(chat.messages)[0].complete, false);
+    assert.equal(exchanges(chat.messages)[2].error, expected);
+  });
+
+for (const stage of ["challenge", "token", "handshake", "check"] as const)
+  test(`cancelling during ${stage} prevents late verification or replay`, async () => {
+    const ready = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const calls: string[] = [];
+    async function pause() {
+      ready.resolve();
+      await release.promise;
+    }
+    const chat = conversation(
+      async () => {
+        if (stage === "token") await pause();
+        return "token";
+      },
+      async (url, init) => {
+        const call = `${init?.method} ${url}`;
+        calls.push(call);
+        if (stage === "check") {
+          if (call === posted) return response(answer);
+          await pause();
+          return new Response(null, { status: 401 });
+        }
+        if (call === posted) {
+          if (stage === "challenge") await pause();
+          return challenge();
+        }
+        if (stage === "handshake") await pause();
+        return new Response(null, { status: 204 });
+      },
+    );
+    if (stage === "check") {
+      await chat.sendMessage(message);
+      await chat.sendMessage(message);
+    }
+    const sending = chat.sendMessage(message);
+    await ready.promise;
+    await chat.stop();
+    release.resolve();
+    await sending;
+    const expected = {
+      challenge: [posted],
+      token: [posted],
+      handshake: [posted, verified],
+      check: [posted, posted, checked],
+    };
+    assert.deepEqual(calls, expected[stage]);
+    assert.equal(exchanges(chat.messages).at(-1)?.complete, false);
   });

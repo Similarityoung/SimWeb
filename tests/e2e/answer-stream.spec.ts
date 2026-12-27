@@ -174,7 +174,7 @@ test("stream updates do not pull a reader away from earlier messages", async ({
   expect(await region.evaluate((element) => element.scrollTop)).toBe(0);
 });
 
-test("topic and free-text submissions use one Turnstile token per access handshake", async ({
+test("first visit skips Turnstile and the third submission checks access across clear", async ({
   page,
 }) => {
   await page.goto("/");
@@ -202,8 +202,64 @@ test("topic and free-text submissions use one Turnstile token per access handsha
     "lang",
     "en",
   );
-  const tokens = await page.evaluate(() => window.__answers.tokens);
-  expect(tokens).toHaveLength(1);
-  expect(new Set(tokens).size).toBe(1);
+  expect(await page.evaluate(() => window.__answers.accessChecks)).toBe(0);
+  expect(await page.evaluate(() => window.__answers.handshakes)).toBe(0);
+  expect(await page.evaluate(() => !!window.turnstile)).toBe(false);
   expect(await page.evaluate(() => window.__answers.requests.length)).toBe(2);
+  await page.getByRole("button", { name: "Clear conversation" }).click();
+  await page.getByRole("button", { name: /^About Me/ }).click();
+  await expect(page.getByTestId("answer")).toHaveAttribute(
+    "data-state",
+    "complete",
+  );
+  expect(await page.evaluate(() => window.__answers.accessChecks)).toBe(1);
+  expect(await page.evaluate(() => window.__answers.tokens)).toEqual([
+    "test-token-1",
+  ]);
+  expect(await page.evaluate(() => window.__answers.requests.length)).toBe(3);
 });
+
+test("server challenge replays the short request once without duplicating the exchange", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    window.__answers.challengeNext = true;
+  });
+  await page.getByRole("button", { name: /^Projects/ }).click();
+  await expect(page.getByTestId("answer")).toHaveAttribute(
+    "data-state",
+    "complete",
+  );
+  await expect(page.getByTestId("exchange")).toHaveCount(1);
+  const requests = await page.evaluate(() => window.__answers.requests);
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toEqual(requests[0]);
+  expect(await page.evaluate(() => window.__answers.accessChecks)).toBe(0);
+  expect(await page.evaluate(() => window.__answers.tokens)).toEqual([
+    "test-token-1",
+  ]);
+});
+
+for (const [status, message] of [
+  [402, /budget has been reached/],
+  [429, /Too many questions/],
+] as const)
+  test(`STATE-01 shows a single ${status} alert without verification or retry`, async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await page.evaluate((code) => {
+      window.__answers.failNext = code;
+    }, status);
+    await page.getByRole("button", { name: /^Projects/ }).click();
+    await expect(page.getByRole("main").getByRole("alert")).toHaveText(message);
+    await expect(page.getByTestId("answer").getByRole("link")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__answers.requests.length)).toBe(1);
+    expect(await page.evaluate(() => window.__answers.handshakes)).toBe(0);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+  });

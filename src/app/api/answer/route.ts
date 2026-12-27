@@ -7,20 +7,13 @@ import {
 import { InvalidContextError } from "@/lib/answer/context.server";
 import { createAnswerStream } from "@/lib/answer/service.server";
 import { isAiEnabled } from "@/config/ai.server";
-import {
-  ACCESS_COOKIE,
-  readCookie,
-  verifyAccessPass,
-} from "@/lib/answer/access-pass.server";
+import { assessRisk, isSameOriginPost } from "@/lib/answer/access-pass.server";
+
+import { AnswerTelemetry } from "@/lib/answer/telemetry.server";
 
 export const maxDuration = 35;
 
 const noStore = { "Cache-Control": "no-store" };
-const maxBodyBytes = MAX_BODY_BYTES;
-
-function error(status: number, message: string): Response {
-  return Response.json({ error: message }, { status, headers: noStore });
-}
 
 async function readLimitedBody(request: Request): Promise<unknown> {
   const reader = request.body?.getReader();
@@ -32,7 +25,7 @@ async function readLimitedBody(request: Request): Promise<unknown> {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > maxBodyBytes) throw new Error("Body too large");
+      if (size > MAX_BODY_BYTES) throw new Error("Body too large");
       chunks.push(value);
     }
   } finally {
@@ -48,41 +41,68 @@ async function readLimitedBody(request: Request): Promise<unknown> {
 }
 
 export async function POST(request: Request): Promise<Response> {
-  if (!isAiEnabled()) return error(503, answerErrors.unavailable);
+  const telemetry = new AnswerTelemetry();
+  function reject(
+    status: number,
+    message: string,
+    outcome:
+      | "invalid"
+      | "verification_denied"
+      | "unavailable"
+      | "model_error" = "invalid",
+  ): Response {
+    telemetry.finish(
+      request.signal.aborted ? "aborted" : outcome,
+      "app_rejected",
+    );
+    return Response.json(
+      {
+        error: message,
+        ...(status === 403 && {
+          verificationRequired: telemetry.verificationDecision === "challenged",
+        }),
+      },
+      { status, headers: noStore },
+    );
+  }
+
+  if (!isAiEnabled())
+    return reject(503, answerErrors.unavailable, "unavailable");
   if (
     request.headers.get("content-type")?.split(";")[0].trim() !==
     "application/json"
   )
-    return error(415, "Expected JSON.");
-  const origin = request.headers.get("origin");
-  if (origin && origin !== new URL(request.url).origin)
-    return error(403, "Cross-origin requests are not allowed.");
+    return reject(415, "Expected JSON.");
+  if (!isSameOriginPost(request))
+    return reject(
+      403,
+      "Cross-origin requests are not allowed.",
+      "verification_denied",
+    );
   let body: unknown;
   try {
     body = await readLimitedBody(request);
   } catch {
-    return error(400, answerErrors.invalid);
+    return reject(400, answerErrors.invalid);
   }
   const parsed = answerRequestSchema.safeParse(body);
-  if (!parsed.success) return error(400, answerErrors.invalid);
-  if (
-    !verifyAccessPass(
-      readCookie(request, ACCESS_COOKIE),
-      new URL(request.url).hostname,
-    )
-  )
-    return error(403, answerErrors.verification);
+  if (!parsed.success) return reject(400, answerErrors.invalid);
+  telemetry.verificationDecision = assessRisk(request);
+  if (telemetry.verificationDecision === "challenged")
+    return reject(403, answerErrors.verification, "verification_denied");
   try {
     return createUIMessageStreamResponse({
-      stream: createAnswerStream(parsed.data, request.signal),
+      stream: createAnswerStream(
+        parsed.data,
+        request.signal,
+        undefined,
+        telemetry,
+      ),
       headers: noStore,
     });
   } catch (cause) {
-    return error(
-      cause instanceof InvalidContextError ? 400 : 500,
-      cause instanceof InvalidContextError
-        ? answerErrors.invalid
-        : answerErrors.failed,
-    );
+    if (cause instanceof InvalidContextError)
+      return reject(400, answerErrors.invalid);
+    return reject(500, answerErrors.failed, "model_error");
   }
 }
