@@ -61,7 +61,7 @@ src/
     writing/                   frontmatter 校验、分类/标签归一、服务端读取、目录规则与公开类型
     utils.ts                   跨业务纯工具
   config/
-    ai.server.ts              AI 模型 ID 与启用判定（DEEPSEEK_PUBLIC_ENABLED + OIDC / 本地回退 key）
+    ai.server.ts              AI 模型 ID 与启用判定（AI_ANSWER_ENABLED + OIDC / 本地回退 key）
     site.ts                   站点身份、个人资料与导航
 
 scripts/

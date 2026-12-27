@@ -38,7 +38,7 @@ const previous = process.env;
 beforeEach(() => {
   process.env = {
     ...previous,
-    DEEPSEEK_PUBLIC_ENABLED: "true",
+    AI_ANSWER_ENABLED: "true",
     AI_GATEWAY_API_KEY: "fixture",
     TURNSTILE_SECRET_KEY: "test-secret",
   };
@@ -62,9 +62,9 @@ function observe(t: TestContext) {
 
 test("disabled, missing Gateway credentials and production static keys fail before generation", async (t) => {
   const { network, events } = observe(t);
-  delete process.env.DEEPSEEK_PUBLIC_ENABLED;
+  delete process.env.AI_ANSWER_ENABLED;
   assert.equal((await POST(request())).status, 503);
-  process.env.DEEPSEEK_PUBLIC_ENABLED = "true";
+  process.env.AI_ANSWER_ENABLED = "true";
   delete process.env.AI_GATEWAY_API_KEY;
   assert.equal((await POST(request())).status, 503);
   process.env.VERCEL_ENV = "production";

@@ -15,16 +15,16 @@ const request = (headers: Record<string, string> = {}) =>
 function enabled() {
   const oldEnv = process.env.VERCEL_ENV;
   delete process.env.VERCEL_ENV;
-  const oldEnabled = process.env.DEEPSEEK_PUBLIC_ENABLED;
+  const oldEnabled = process.env.AI_ANSWER_ENABLED;
   const oldKey = process.env.AI_GATEWAY_API_KEY;
   const oldSecret = process.env.TURNSTILE_SECRET_KEY;
-  process.env.DEEPSEEK_PUBLIC_ENABLED = "true";
+  process.env.AI_ANSWER_ENABLED = "true";
   process.env.AI_GATEWAY_API_KEY = "test-only";
   process.env.TURNSTILE_SECRET_KEY = "test-secret";
   return () => {
     for (const [name, value] of [
       ["VERCEL_ENV", oldEnv],
-      ["DEEPSEEK_PUBLIC_ENABLED", oldEnabled],
+      ["AI_ANSWER_ENABLED", oldEnabled],
       ["AI_GATEWAY_API_KEY", oldKey],
       ["TURNSTILE_SECRET_KEY", oldSecret],
     ] as const) {

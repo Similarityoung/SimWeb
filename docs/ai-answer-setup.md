@@ -10,7 +10,7 @@
 
 | 变量名                           | 作用域             | 用途与现行约定                                                                                                                               |
 | -------------------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DEEPSEEK_PUBLIC_ENABLED`        | 服务端（仅 Production 设为 `true`） | 公开 AI 问答总开关，默认关闭（`false`）。沿用历史命名，与模型路由方式无关；Preview 与未核验环境保持关闭。                                  |
+| `AI_ANSWER_ENABLED`              | 服务端（仅 Production 设为 `true`） | 公开 AI 问答总开关，默认关闭（`false`）；仅值为 `true` 时启用，Preview 与未核验环境保持关闭。                                               |
 | `VERCEL_OIDC_TOKEN`              | 服务端             | Vercel AI Gateway 项目 OIDC 凭据。Vercel 部署环境在请求上下文自动注入；本地开发可用 `vercel env pull .env.local` 获取 12 小时短期 token。 |
 | `AI_GATEWAY_API_KEY`             | 服务端（**仅本地可选**） | 本地开发可选静态回退密钥，**不在 Production 或 Preview 设置**。SDK 优先使用静态 key；Vercel 非开发环境检测到该变量会自动关闭本站问答。       |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | 客户端公开         | Cloudflare Turnstile 站点密钥，用于按需渲染 `interaction-only` widget。                                                                      |
@@ -19,7 +19,7 @@
 
 ## 本地开发配置
 
-按 [.env.example](../.env.example) 在未跟踪的 `.env.local` 中设置 `DEEPSEEK_PUBLIC_ENABLED=true`，配置 Turnstile 站点与服务端密钥，再任选一种本地 Gateway 凭据，重启 `npm run dev`：
+按 [.env.example](../.env.example) 在未跟踪的 `.env.local` 中设置 `AI_ANSWER_ENABLED=true`，配置 Turnstile 站点与服务端密钥，再任选一种本地 Gateway 凭据，重启 `npm run dev`：
 
 - 推荐使用项目 OIDC：执行 `vercel env pull .env.local` 拉取 12 小时有效的 `VERCEL_OIDC_TOKEN`。
 - 或在本机设置个人 `AI_GATEWAY_API_KEY` 作为本地回退。仅 `NEXT_PUBLIC_TURNSTILE_SITE_KEY` 会暴露到浏览器，其余凭据只留在服务端。未启用或缺少可用 Gateway 凭据时，`POST /api/answer` 返回 `503`。
@@ -46,7 +46,7 @@
 
 以下配置由 Owner 在平台控制台维护，代码变更不触碰 Vercel 或 Cloudflare 设置。
 
-1. **域名与环境隔离**：`www.simi.host` 使用 Cloudflare DNS-only（灰云）直连 Vercel，与 `sim-web.vercel.app` 两个生产入口均直接接收真实访客 IP 与平台 `x-vercel-ip-*` 地理头；应用不读取任何外来转发头推断 IP。Preview 部署启用 Vercel Deployment Protection，且仅 Production 设置 `DEEPSEEK_PUBLIC_ENABLED=true`。
+1. **域名与环境隔离**：`www.simi.host` 使用 Cloudflare DNS-only（灰云）直连 Vercel，与 `sim-web.vercel.app` 两个生产入口均直接接收真实访客 IP 与平台 `x-vercel-ip-*` 地理头；应用不读取任何外来转发头推断 IP。Preview 部署启用 Vercel Deployment Protection，且仅 Production 设置 `AI_ANSWER_ENABLED=true`。
 2. **唯一共享 Vercel WAF 限流规则**：在 Vercel Firewall 配置 1 条 Rate Limiting 规则，匹配 `Method == POST` 且 `Request Path` 精确为 `/api/answer` 或 `/api/weather`（单组 `is any of` 或两组 OR 条件），精确排除 `/api/answer/access`；未来新增模型接口加入同一路径列表。按 IP 在同一 Vercel 区域共享固定窗口 **600 秒 50 次**，动作设为 `Too Many Requests (429)`，**API 禁用 HTML `Challenge`**。边缘统计所有命中请求（含应用拒绝与握手重放），跨区域单独计数；新规则变更先以 `Log` 观察，再切回 `429` 并发布。
 3. **天气入口白名单**：`POST /api/weather` 仅在 Vercel 生产 HTTPS、携带 `x-vercel-id` 且 `host` 位于 `WEATHER_VERIFIED_HOSTS` 时读取平台地理头并向 Open-Meteo 发起 3 秒超时请求（不经过 AI Gateway，不消耗模型预算）。Production 核验 `www.simi.host` 与 `sim-web.vercel.app` 的地理归属与共享 WAF 覆盖后，将 `WEATHER_VERIFIED_HOSTS` 设为 `www.simi.host,sim-web.vercel.app`。未核验或未被共享 WAF 覆盖的入口必须保持关闭。
 4. **AI Gateway OIDC 与项目日预算**：Production 使用项目 OIDC（无静态 `AI_GATEWAY_API_KEY`），设置 **Project daily budget `$1/天`**（UTC 零点重置，开启 50%、75%、100% 邮件告警）。预算按请求前花费判断，超额返回 `402`（`quota_for_entity_exceeded` / `insufficient_funds`），跨过阈值的在途请求仍可能完成。Gateway 失败或 `402` 时禁止自动回退直连提供方。
@@ -55,7 +55,7 @@
    - **共享限流边界**：同区域同 IP 交替调用 `POST /api/answer` 与 `POST /api/weather`，确认合计第 50 次放行、第 51 次返回 `429`，`/api/answer/access` 不消耗计数；核对 `Retry-After` 与窗口恢复。
    - **异常触发 Turnstile**：确认现代同源首访零 Turnstile / 零握手直接问答；伪造/过期 Cookie 或缺失 `Sec-Fetch-Site` 时返回 `403` + `verificationRequired: true`（零模型调用），握手一次后 6 小时内同域多标签复用且跨域隔离；同标签 60 秒第 3 次无资格触发前端握手。
    - **Gateway 与预算**：单次真实冒烟确认锁定 DeepSeek、关闭 thinking、结构化引用、usage 与费用完整；在受控低预算环境演练 `402`（记录 `gateway_402` / `budget_exceeded`，零重试）；真实浏览器中断生成后，结合 Runtime Logs 与 Gateway Request Logs 核对上游取消、用量与费用。
-6. **回滚步骤**：先在 Vercel Firewall `View Audit Log` 使用 `Restore Configuration` 恢复上一版 WAF 规则，再回滚部署或将 `DEEPSEEK_PUBLIC_ENABLED` 设为 `false`（若涉及 DNS 变更则同步恢复记录）；禁止回退为直连提供方。
+6. **回滚步骤**：先在 Vercel Firewall `View Audit Log` 使用 `Restore Configuration` 恢复上一版 WAF 规则，再回滚部署或将 `AI_ANSWER_ENABLED` 设为 `false`（若涉及 DNS 变更则同步恢复记录）；禁止回退为直连提供方。
 
 参考：[Vercel 反代](https://vercel.com/docs/security/reverse-proxy)、[WAF 限流](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting)、[Gateway 预算](https://vercel.com/docs/ai-gateway/observability-and-spend/budgets)、[模型与计价](https://vercel.com/ai-gateway/models/deepseek/deepseek-v4.1-flash)。
 
