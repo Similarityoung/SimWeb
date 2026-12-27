@@ -232,6 +232,77 @@ test("real full-text search finds a body-only term, updates dynamic facets, and 
   );
 });
 
+test("a long unmatched word clears both facets without loading fragments and survives Back", async ({
+  page,
+  isMobile,
+}) => {
+  const term = "hrlfyzzvxqj";
+  const fragments: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/pagefind/fragment/"))
+      fragments.push(request.url());
+  });
+  const search = page.getByRole("searchbox");
+  const status = page.getByRole("status");
+  const empty = "0 notes matching search";
+  await page.goto(`/notes?q=+${term}+&category=dubbo&tag=MCP&page=999`);
+  await expect(page).toHaveURL(`/notes?q=${term}&category=Dubbo&tag=mcp`);
+  await expect(search).toHaveValue(term);
+  await expect(status).toHaveText(empty);
+  await expect(
+    results(page).getByRole("heading", { name: "No articles found" }),
+  ).toBeVisible();
+
+  for (const [label, selected] of [
+    ["Categories", "Dubbo"],
+    ["Tags", "mcp"],
+  ] as const) {
+    if (isMobile) await page.getByRole("combobox", { name: label }).click();
+    const options = isMobile
+      ? page.getByRole("option")
+      : page
+          .getByRole("navigation", { name: label, exact: true })
+          .getByRole("link");
+    await expect(options).toHaveText([
+      /^All\s*0$/,
+      new RegExp(`^${selected}\\s*0$`),
+    ]);
+    if (isMobile) await page.keyboard.press("Escape");
+  }
+  await page.getByRole("button", { name: "Remove tag mcp" }).click();
+  await expect(page).toHaveURL(`/notes?q=${term}&category=Dubbo`);
+  await expect(status).toHaveText(empty);
+  await page.getByRole("button", { name: "Remove category Dubbo" }).click();
+  await expect(page).toHaveURL(`/notes?q=${term}`);
+  await expect(status).toHaveText(empty);
+
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(page).toHaveURL("/notes");
+  await expect(search).toBeFocused();
+  await expect(status).toHaveText(`${notes.length} notes`);
+  await page.goBack();
+  await expect(search).toHaveValue(term);
+  await expect(status).toHaveText(empty);
+  await page.goForward();
+  await expect(search).toHaveValue("");
+  await search.fill(term);
+  await search.press("Enter");
+  await expect(page).toHaveURL(`/notes?q=${term}`);
+  await expect(status).toHaveText(empty);
+  expect(fragments).toEqual([]);
+});
+
+test("a whole word in another category keeps that category available", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto("/notes?q=SnapshotHolder&category=Frontend");
+  await expect(page.getByRole("status")).toHaveText("0 notes matching search");
+  await chooseFilter(page, isMobile, "Categories", "Dubbo");
+  await expect(page).toHaveURL("/notes?q=SnapshotHolder&category=Dubbo");
+  await expect(results(page).getByRole("link").first()).toBeVisible();
+});
+
 for (const name of ["Clear search", "Remove search"]) {
   test(`Back restores the search and page after ${name}`, async ({ page }) => {
     const url = `/notes?q=${encodeURIComponent(multiPageTerm)}&page=2`;

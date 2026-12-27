@@ -52,9 +52,10 @@ export async function searchDirectory(
   articles: readonly ArticleSummary[],
   kind: WritingKind,
   query: DirectoryQuery,
+  index?: Pick<PagefindSearch, "search">,
 ): Promise<DirectorySearchResult> {
   const resolved = resolveDirectoryQuery(kind, query, articles);
-  const pagefind = await loadPagefind();
+  const pagefind = index ?? (await loadPagefind());
   const mainFilters: Record<string, string> = { kind };
   if (resolved.category) mainFilters.category = resolved.category;
   if (resolved.tag) mainFilters.tag = resolved.tag;
@@ -74,11 +75,19 @@ export async function searchDirectory(
       })
     : mainPromise;
 
-  const [mainSearch, categorySearch, tagSearch] = await Promise.all([
+  // Check the entire kind so a selected filter cannot hide another facet's matches.
+  const [main, category, tag, wholeWord] = await Promise.all([
     mainPromise,
     categoryPromise,
     tagPromise,
+    /^[A-Za-z]{10,}$/.test(resolved.q)
+      ? pagefind.search(`"${resolved.q}"`, { filters: { kind } })
+      : undefined,
   ]);
+  const [mainSearch, categorySearch, tagSearch] =
+    wholeWord?.results.length === 0
+      ? [wholeWord, wholeWord, wholeWord]
+      : [main, category, tag];
   const page = paginateDirectory(mainSearch.results, resolved);
   const catalog = new Map(articles.map((article) => [article.id, article]));
   const items = await Promise.all(
