@@ -10,6 +10,7 @@ import {
   resolveDirectoryQuery,
   type DirectoryQuery,
 } from "./directory";
+import { searchDirectory } from "./search.client";
 import type { ArticleSummary } from "./types";
 
 function article(
@@ -31,6 +32,72 @@ function article(
 }
 
 const all: DirectoryQuery = { q: "", page: 1 };
+
+test("only a single normalized ASCII word of ten or more letters gets one kind-wide check", async () => {
+  for (const q of [
+    "SnapshotH",
+    '"SnapshotHolder"',
+    "SnapshotHolder 路由",
+    "SnapshotHolder中文",
+    "SnapshotHolder cache",
+    "SnapshotHolder2",
+    "SnapshotHolder.Load",
+  ]) {
+    const terms: string[] = [];
+    await searchDirectory(
+      [],
+      "notes",
+      { ...all, q },
+      {
+        async search(term) {
+          terms.push(term);
+          return { results: [] };
+        },
+      },
+    );
+    assert.deepEqual(terms, [q]);
+  }
+
+  const calls: [string, Record<string, string>][] = [];
+  const { page } = await searchDirectory(
+    [],
+    "notes",
+    { q: "  SnapshotHo  ", category: "front", tag: "MCP", page: 999 },
+    {
+      async search(term, { filters }) {
+        calls.push([term, filters]);
+        return { results: [] };
+      },
+    },
+  );
+  assert.deepEqual(
+    calls.filter(([term]) => term !== "SnapshotHo"),
+    [['"SnapshotHo"', { kind: "notes" }]],
+  );
+  assert.deepEqual(page.query, {
+    q: "SnapshotHo",
+    category: "Frontend",
+    tag: "mcp",
+    page: 1,
+  });
+});
+
+test("a failed whole-word check rejects the directory search", async () => {
+  await assert.rejects(
+    searchDirectory(
+      [],
+      "notes",
+      { ...all, q: "SnapshotHolder" },
+      {
+        async search(term) {
+          if (term === '"SnapshotHolder"') throw new Error("Check failed");
+          return { results: [] };
+        },
+      },
+    ),
+    /Check failed/,
+  );
+});
 
 test("Thoughts only accepts page and browses all articles in date order", () => {
   const query = { q: "missing", category: "Other", tag: "unknown", page: 2 };
