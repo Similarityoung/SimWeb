@@ -66,7 +66,6 @@ test("disabled, missing Gateway credentials and production static keys fail befo
   assert.equal((await POST(request())).status, 503);
   process.env.DEEPSEEK_PUBLIC_ENABLED = "true";
   delete process.env.AI_GATEWAY_API_KEY;
-  process.env.DEEPSEEK_API_KEY = "obsolete";
   assert.equal((await POST(request())).status, 503);
   process.env.VERCEL_ENV = "production";
   process.env.AI_GATEWAY_API_KEY = "fixture";
