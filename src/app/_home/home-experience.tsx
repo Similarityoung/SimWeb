@@ -17,6 +17,7 @@ export function HomeExperience({ catalog }: { catalog: PublicCatalog }) {
     messages,
     pending,
     submit,
+    runSkill,
     clear,
     activate,
     arrival,
@@ -36,6 +37,10 @@ export function HomeExperience({ catalog }: { catalog: PublicCatalog }) {
   const active = messages.length > 0;
   const latest = messages.at(-1);
   const freshResult = latest && !settledOnMount.has(latest.id);
+  const waiting =
+    latest?.skill === "weather" && !latest.complete && !latest.error
+      ? "Checking weather…"
+      : "One moment…";
   const answerInProgress = pending;
   const answerMood: BotMood | undefined = pending
     ? "responding"
@@ -136,15 +141,20 @@ export function HomeExperience({ catalog }: { catalog: PublicCatalog }) {
           value={draft}
           onChange={setDraft}
           onSubmit={(text) => ask({ type: "text", text })}
+          onSkill={(skill) => {
+            setDraft("");
+            setHoveredTopic(undefined);
+            runSkill(skill);
+          }}
         />
       </div>
       <p
         className="sr-only"
         role="status"
         aria-live="polite"
-        lang={textLanguage(pending ? "" : latest?.answer?.text)}
+        lang={textLanguage(pending ? "" : latest?.text)}
       >
-        {pending ? "One moment…" : latest?.complete ? latest.answer?.text : ""}
+        {pending ? waiting : latest?.complete ? latest.text : ""}
       </p>
     </main>
   );

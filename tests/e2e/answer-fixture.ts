@@ -14,6 +14,7 @@ declare global {
     __answers: {
       manual: boolean;
       tokens: string[];
+      accessRequests: number;
       handshakes: number;
       accessChecks: number;
       challengeNext?: boolean;
@@ -108,6 +109,7 @@ export const test = base.extend<{ answerMock: void }>({
         window.__answers = {
           manual: false,
           tokens: [],
+          accessRequests: 0,
           handshakes: 0,
           accessChecks: 0,
           requests: [],
@@ -129,6 +131,7 @@ export const test = base.extend<{ answerMock: void }>({
                 : input.url;
           const pathname = new URL(url, location.href).pathname;
           if (pathname === "/api/answer/access") {
+            window.__answers.accessRequests++;
             if (init?.method === "POST") {
               const token = new Headers(init?.headers).get("x-turnstile-token");
               if (!token) throw new Error("Missing verification token");

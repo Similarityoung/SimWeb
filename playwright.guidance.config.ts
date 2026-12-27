@@ -10,6 +10,7 @@ export default defineConfig({
     "e2e/navigation-hydration.spec.ts",
     "e2e/reading-flow.spec.ts",
     "e2e/composer-ime.spec.ts",
+    "e2e/weather.spec.ts",
     "ui/scroll-fade.spec.ts",
   ],
   fullyParallel: true,

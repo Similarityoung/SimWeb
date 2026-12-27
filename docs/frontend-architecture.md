@@ -127,6 +127,14 @@ Projects 目录由 `ProjectDirectory` 用单列列表装配 `ProjectCard` 的 `d
 
 回答模块可以依赖 projects、writing 和配置，资料模块不能反向依赖 answer；浏览器只能导入 answer/schema，不能导入服务端上下文/provider。没有新增向量库、工具循环、模型基类或全站状态库。依赖依据、选择边界与验收见[实施计划](personal-agent-plan.md)，部署设置见[AI 问答设置](ai-answer-setup.md)。
 
+#### 斜杠命令与天气入口
+
+`_home/commands.ts` 定义静态命令表和解析规则；Composer 依据原始选区给出补全，提交时单独精确匹配。`use-skills.ts` 在根 Provider 中仅保存展示记录，按提交时已有的 AI 轮数插入视图；共用忙碌状态，清空取消并丢弃迟到结果。`weather.ts` 从一次校验后的响应生成卡片数据和读屏播报文本，`components/weather-card.tsx` 展示技能调用和天气卡片。命令和结果不进入 Chat、`Question`、握手或短历史。
+
+同源空 `POST /api/weather` 仅在 Vercel 生产 HTTPS 入口、具有平台标记且入口已核验时读取 [Geo 头](https://vercel.com/docs/headers/request-headers)。仅将取整至 0.1° 的经纬度发送至 [Open-Meteo](https://open-meteo.com/en/docs)，请求当前温度、天气码、昼夜标志与五日高低温；服务端 3 秒、浏览器 6 秒超时，联动取消。仅返回地名、摄氏温度、天气描述、归一化天象场景、昼夜标志与五日预报，卡片将 Open-Meteo 每日高低温取整至整度展示；422 无定位、429 限流、503 不可用，响应不缓存，不记录位置或原始异常。免费服务仅用于非商业用途，结果下方按[许可](https://open-meteo.com/en/licence)展示数据来源及 CC BY 4.0 链接。
+
+**默认关闭**：`WEATHER_VERIFIED_HOSTS` 为空。对 `www.simi.host`（Cloudflare DNS-only 直连）与 `sim-web.vercel.app`（直连）分别确认访客定位归属、平台覆盖外来同名头、所有可达路径均由同一条[共享 WAF 限流规则](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting)覆盖（Vercel Hobby 单条规则匹配 `POST /api/answer` 与 `POST /api/weather`、排除 `/api/answer/access`，按区域和 IP 共享 50 次/10 分钟；含直连回源）；仅将通过核验的域名按逗号分隔写入服务端变量，不带协议或空格。变量记录部署侧核验结果，不创建限流规则；仅有 Host、请求标记或 [Verified Proxy Lite](https://vercel.com/docs/security/reverse-proxy) 不足以证明可信。不能核验、未被共享 WAF 规则覆盖或配置失效的入口必须保持关闭；天气路径不经过 AI Gateway，不消耗模型预算。
+
 ### Bot 接口：业务只传状态
 
 首页传入 mood、activityKey、completed（本轮正常展示完成）、failed（本轮回答失败）、arrival（首次进入／阅读返回），不传正文或卡片进度。正常回答固定书写，未匹配回答困惑。`home-visit.ts` 在共享 Provider 中记录导航经历：仅首次首页出现播放生成，访问笔记／随笔正文后返回播放欢迎；目录往返不重播，刷新重置。该记录与会话消息分开，不进入 useConversation。

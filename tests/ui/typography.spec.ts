@@ -26,7 +26,7 @@ test("site navigation grows from the narrow caption to the body scale", async ({
 test("session copy follows the body scale", async ({ page }) => {
   await page.goto("/");
 
-  const input = page.getByRole("textbox", { name: "Ask a question" });
+  const input = page.getByRole("combobox", { name: "Ask a question" });
   expect(await textMetrics(input)).toEqual(
     test.info().project.name === "mobile"
       ? { fontSize: "16px", lineHeight: "24px" }

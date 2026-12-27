@@ -13,6 +13,7 @@
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
   --color-accent-foreground: var(--background);
   --color-border: var(--border);
   --color-border-strong: var(--border-strong);
@@ -65,6 +66,8 @@
   --border: #e5e1d9;
   --border-strong: #cfc9bc;
   --accent: #c2431f;
+  --accent-ink: #a53515;
+  --weather-matrix-dot: color-mix(in srgb, var(--foreground) 6%, transparent);
   --focus-ring-width: 2px;
   --focus-ring-glow: 0 0 6px 1px
     color-mix(in srgb, var(--accent) 25%, transparent);
@@ -103,6 +106,8 @@
   --border: #36322e;
   --border-strong: #575047;
   --accent: #ed9478;
+  --accent-ink: #ed9478;
+  --weather-matrix-dot: color-mix(in srgb, var(--foreground) 10%, transparent);
 }
 
 @utility site-container {
@@ -174,6 +179,15 @@
 .field-shell,
 .field-shell input {
   caret-color: var(--accent);
+}
+
+.weather-matrix-surface {
+  background-image: radial-gradient(
+    circle,
+    var(--weather-matrix-dot) 1.1px,
+    transparent 1.1px
+  );
+  background-size: 10px 10px;
 }
 
 /* Card hover: a 1.5% lift, with no glow or extra surface. */

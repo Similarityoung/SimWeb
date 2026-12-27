@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { textLanguage } from "@/lib/utils";
 import { AnswerContent } from "./answer-content";
+import { WeatherExchange } from "./weather-card";
 import type { Message, PublicCatalog } from "../types";
 
 export function Transcript({
@@ -76,33 +77,39 @@ export function Transcript({
               className="min-w-0 animate-enter [overflow-wrap:anywhere]"
               data-testid="exchange"
             >
-              <h2
-                lang={textLanguage(message.question)}
-                className="mb-6 ml-auto w-fit max-w-[85%] rounded-bubble rounded-br-sm bg-muted px-[18px] py-3 text-body"
-              >
-                {message.question}
-              </h2>
-              {message.text && (
-                <AnswerContent message={message} catalog={catalog} />
+              {message.skill === "weather" ? (
+                <WeatherExchange message={message} />
+              ) : (
+                <>
+                  <h2
+                    lang={textLanguage(message.question)}
+                    className="mb-6 ml-auto w-fit max-w-[85%] rounded-bubble rounded-br-sm bg-muted px-[18px] py-3 text-body"
+                  >
+                    {message.question}
+                  </h2>
+                  {message.text && (
+                    <AnswerContent message={message} catalog={catalog} />
+                  )}
+                  {message.error ? (
+                    <p role="alert" className="mt-3 text-body text-accent">
+                      {message.error}
+                    </p>
+                  ) : !message.text ? (
+                    <p
+                      data-testid="waiting-indicator"
+                      aria-hidden
+                      className="flex items-center gap-2 font-mono text-code text-muted-foreground"
+                    >
+                      <span>One moment</span>
+                      <span className="waiting-dots">
+                        <span className="waiting-dot" />
+                        <span className="waiting-dot" />
+                        <span className="waiting-dot" />
+                      </span>
+                    </p>
+                  ) : null}
+                </>
               )}
-              {message.error ? (
-                <p role="alert" className="mt-3 text-body text-accent">
-                  {message.error}
-                </p>
-              ) : !message.text ? (
-                <p
-                  data-testid="waiting-indicator"
-                  aria-hidden
-                  className="flex items-center gap-2 font-mono text-code text-muted-foreground"
-                >
-                  <span>One moment</span>
-                  <span className="waiting-dots">
-                    <span className="waiting-dot" />
-                    <span className="waiting-dot" />
-                    <span className="waiting-dot" />
-                  </span>
-                </p>
-              ) : null}
             </article>
           ))}
         </div>

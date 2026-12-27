@@ -13,6 +13,8 @@ import {
 import { usePathname } from "next/navigation";
 import { initialVisit, nextVisit, type HomeVisit } from "./home-visit";
 import { useTurnstile } from "./use-turnstile";
+import { useSkills } from "./use-skills";
+import type { Skill } from "./commands";
 import type { RuntimeActions, RuntimeSnapshot } from "./conversation-runtime";
 import type { Message, PublicCatalog, Question } from "./types";
 
@@ -32,6 +34,7 @@ type HomeConversationContext = {
   pending: boolean;
   status: string;
   submit: (question: Question, catalog: PublicCatalog) => void;
+  runSkill: (skill: Skill) => void;
   clear: () => void;
   activate: (catalog: PublicCatalog) => void;
   arrival: HomeVisit["arrival"];
@@ -83,18 +86,27 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const busy = snapshot.pending || queuedPending;
+  const {
+    messages,
+    pending,
+    run: runSkill,
+    clear: clearSkills,
+  } = useSkills(snapshot.messages, busy);
   const clear = useCallback(() => {
+    clearSkills();
     queuedQuestionRef.current = null;
     setQueuedPending(false);
     if (actionsRef.current) actionsRef.current.clear();
     else setSnapshot(IDLE_SNAPSHOT);
-  }, []);
+  }, [clearSkills]);
 
   return (
     <ConversationContext
       value={{
-        messages: snapshot.messages,
-        pending: snapshot.pending || queuedPending,
+        messages,
+        pending: busy || pending,
+        runSkill,
         status: snapshot.status,
         submit,
         clear,

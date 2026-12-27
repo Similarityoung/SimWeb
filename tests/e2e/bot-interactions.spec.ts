@@ -56,7 +56,7 @@ test("unknown questions are confused, rather than classified from visible wordin
   page,
 }) => {
   await openIdle(page);
-  await page.getByRole("textbox").fill("今天的天气怎么样");
+  await page.getByRole("combobox").fill("今天的天气怎么样");
   await page.getByRole("button", { name: "Send question" }).click();
   await expect(svgOf(page)).toHaveAttribute("data-state", "confused");
   await expect(page.getByTestId("answer")).toHaveAttribute(
@@ -64,7 +64,7 @@ test("unknown questions are confused, rather than classified from visible wordin
     "complete",
   );
   await expect(page.getByTestId("answer").getByRole("link")).toHaveCount(0);
-  await page.getByRole("textbox").focus();
+  await page.getByRole("combobox").focus();
   await expect(svgOf(page)).toHaveAttribute("data-state", "listening");
 });
 
@@ -105,7 +105,7 @@ test("a failed answer alerts once, restores idle expressions and listening, and 
   await page.keyboard.press("Shift");
   await page.clock.fastForward(11_100);
   await expect(bot).toHaveAttribute("data-scene", "idle-expression");
-  const input = page.getByRole("textbox");
+  const input = page.getByRole("combobox");
   await input.focus();
   await expect(svgOf(page)).toHaveAttribute("data-state", "listening");
   await page.clock.fastForward(2_000);

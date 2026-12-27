@@ -4,7 +4,7 @@ test("composer ignores IME-confirming and post-composition Enter", async ({
   page,
 }) => {
   await page.goto("/");
-  const input = page.getByRole("textbox", { name: "Ask a question" });
+  const input = page.getByRole("combobox", { name: "Ask a question" });
   await input.fill("你好");
 
   const prevented = (kind: "plain" | "composing" | "process") =>
