@@ -4,6 +4,8 @@ import type { Weather } from "../weather";
 import { WeatherDotMatrix } from "./weather-dot-matrix";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const ATTRIBUTION_LINK =
+  "inline-flex min-h-6 items-center underline decoration-1 decoration-dotted underline-offset-2 hover:text-foreground";
 
 function weekdayLabel(isoDate: string) {
   const [year, month, day] = isoDate.split("-").map(Number);
@@ -133,18 +135,13 @@ function WeatherCard({ forecast }: { forecast: Weather }) {
         </div>
       </div>
 
-      <footer className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption text-muted-foreground">
+      <footer className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted-foreground">
         <span>Approximate IP location</span>
-        <span aria-hidden>·</span>
-        <a
-          className="inline-flex min-h-6 items-center underline underline-offset-2 hover:text-foreground"
-          href="https://open-meteo.com/"
-        >
+        <a className={ATTRIBUTION_LINK} href="https://open-meteo.com/">
           Open-Meteo
         </a>
-        <span aria-hidden>·</span>
         <a
-          className="inline-flex min-h-6 items-center underline underline-offset-2 hover:text-foreground"
+          className={ATTRIBUTION_LINK}
           href="https://creativecommons.org/licenses/by/4.0/"
         >
           CC BY 4.0

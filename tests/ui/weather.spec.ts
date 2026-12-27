@@ -51,6 +51,24 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(items).toHaveCount(5);
     await expect(items.first()).toContainText(/Sat.*High -7°.*Low -16°/i);
     await expect(items.last()).toContainText(/Wed.*High 2°.*Low -6°/i);
+    const attribution = card.locator("footer");
+    expect((await attribution.innerText()).replace(/\s+/g, " ").trim()).toBe(
+      "Approximate IP location Open-Meteo CC BY 4.0",
+    );
+    for (const [name, href] of [
+      ["Open-Meteo", "https://open-meteo.com/"],
+      ["CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"],
+    ] as const) {
+      const link = attribution.getByRole("link", { name });
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAttribute("href", href);
+      await expect(link).toHaveCSS("font-size", "11px");
+      await expect(link).toHaveCSS("line-height", "16px");
+      await expect(link).toHaveCSS("text-decoration-line", "underline");
+      await expect(link).toHaveCSS("text-decoration-style", "dotted");
+      await expect(link).toHaveCSS("text-decoration-thickness", "1px");
+      await link.click({ trial: true });
+    }
     const conversation = page.getByRole("region", { name: "Conversation" });
     expect(
       await conversation.evaluate((el) => el.scrollWidth <= el.clientWidth),
