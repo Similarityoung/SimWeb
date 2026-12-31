@@ -45,11 +45,6 @@ export type Answer = {
 
 export type AnswerRequest = {
   question: Question;
-  previous?: {
-    question: string;
-    text: string;
-  };
-  lastShownReferences: ContentReference[];
 };
 
 export type AnswerData =
@@ -64,7 +59,6 @@ export const answerErrors = {
   budget:
     "The AI answer budget has been reached. You can still browse the collections in the menu.",
   failed: "Could not finish this answer. Please try asking again.",
-  invalid:
-    "Invalid question or conversation context. Please clear the conversation and try again.",
+  invalid: "Invalid question. Please try asking again.",
   timeout: "The answer took too long. Please try asking again.",
 } as const;

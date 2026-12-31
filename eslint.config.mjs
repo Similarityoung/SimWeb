@@ -113,6 +113,17 @@ export default defineConfig([
     };
   }),
   {
+    files: ["src/app/api/weather/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": restrictions([
+        forbid(
+          "^(ai$|@ai-sdk/)|(^|/)lib/answer(/|$)",
+          "Weather API must stay model-free and isolated from AI answer modules.",
+        ),
+      ]),
+    },
+  },
+  {
     files: [
       "src/components/{ui,site}/**/*.{ts,tsx}",
       "src/config/**/*.{ts,tsx}",

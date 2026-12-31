@@ -35,12 +35,28 @@ test("session copy follows the body scale", async ({ page }) => {
 
   await page.getByRole("button", { name: /^Notes/ }).click();
   await expect(page.getByTestId("exchange")).toBeVisible();
+  await expect(page.getByTestId("answer")).toHaveAttribute(
+    "data-state",
+    "complete",
+  );
 
+  // Topic capsule header uses the mono code scale (matching Skill /weather).
   expect(await textMetrics(page.getByTestId("exchange").locator("h2"))).toEqual(
-    { fontSize: "14px", lineHeight: "24px" },
+    { fontSize: "12px", lineHeight: "16px" },
   );
   expect(
     await textMetrics(page.getByTestId("answer").locator("p").first()),
+  ).toEqual({ fontSize: "14px", lineHeight: "24px" });
+
+  // Free-text user bubble keeps the body scale.
+  await input.fill("Tell me about SimWeb");
+  await page.getByRole("button", { name: "Send question" }).click();
+  await expect(page.getByTestId("exchange")).toHaveCount(2);
+  expect(
+    await textMetrics(page.getByTestId("exchange").last().locator("h2")),
+  ).toEqual({ fontSize: "14px", lineHeight: "24px" });
+  expect(
+    await textMetrics(page.getByTestId("answer").last().locator("p").first()),
   ).toEqual({ fontSize: "14px", lineHeight: "24px" });
 });
 

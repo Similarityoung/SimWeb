@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createUIMessageStream, createUIMessageStreamResponse } from "ai";
 import {
+  answerRequest,
   createAnswerTransport,
   createConversation,
   exchanges,
-  shortRequest,
 } from "./conversation";
 import {
-  answerRequestSchema,
   answerErrors,
+  answerRequestSchema,
   type Answer,
   type AnswerMessage,
   type AnswerRequest,
@@ -66,37 +66,39 @@ function conversation(getToken: () => Promise<string>, fetcher: typeof fetch) {
   return createConversation(catalog, createAnswerTransport(getToken, fetcher));
 }
 
-const authorized =
-  (fetcher: typeof fetch): typeof fetch =>
-  async (url, init) =>
-    String(url).endsWith("/api/answer/access")
-      ? new Response(null, { status: 204 })
-      : fetcher(url, init);
-
-test("Chat consumes SDK UI protocol, retains transcript but sends only the bounded successful history", async () => {
+test("Chat retains transcript visually while every request is stateless single-turn", async () => {
   const requests: AnswerRequest[] = [];
   const chat = conversation(
-    async () => "test-token",
-    authorized(async (_url, init) => {
-      requests.push(answerRequestSchema.parse(JSON.parse(String(init?.body))));
+    async () => assert.fail("normal requests must not invoke Turnstile"),
+    async (_url, init) => {
+      const raw = JSON.parse(String(init?.body));
+      assert.deepEqual(Object.keys(raw), ["question"]);
+      requests.push(answerRequestSchema.parse(raw));
       return response(
         requests.length === 1 ? answer : { ...answer, references: [] },
       );
-    }),
+    },
   );
-  for (const text of ["hello", "more", "again"])
+  for (const text of ["hello", "more", "展开第二篇"])
     await chat.sendMessage({
       ...message,
       metadata: { question: { type: "text", text } },
     });
-  assert.equal(chat.messages.length, 6);
-  assert.ok(exchanges(chat.messages).every((m) => m.complete));
-  assert.deepEqual(requests[2].previous, {
-    question: "more",
-    text: answer.text,
+  await chat.sendMessage({
+    ...message,
+    metadata: { question: { type: "topic", topic: "notes" } },
   });
-  assert.deepEqual(requests[2].lastShownReferences, answer.references);
-  assert.ok(!JSON.stringify(requests[2]).includes('"hello"'));
+  assert.equal(chat.messages.length, 8);
+  const view = exchanges(chat.messages);
+  assert.ok(view.every((m) => m.complete));
+  assert.equal(view[0].topic, undefined);
+  assert.equal(view[3].topic, "notes");
+  assert.deepEqual(requests, [
+    { question: { type: "text", text: "hello" } },
+    { question: { type: "text", text: "more" } },
+    { question: { type: "text", text: "展开第二篇" } },
+    { question: { type: "topic", topic: "notes" } },
+  ]);
 });
 
 for (const [label, fetcher] of [
@@ -112,21 +114,21 @@ for (const [label, fetcher] of [
   ],
   ["HTTP 429", async () => new Response("private", { status: 429 })],
 ] as const)
-  test(`incomplete client messages cannot show cards or enter history: ${label}`, async () => {
-    const chat = conversation(async () => "test-token", authorized(fetcher));
+  test(`incomplete client messages cannot show cards: ${label}`, async () => {
+    const chat = conversation(async () => assert.fail(), fetcher);
     await chat.sendMessage(message);
     const exchange = exchanges(chat.messages)[0];
     assert.equal(exchange.complete, false);
     assert.equal(exchange.answer, undefined);
     assert.ok(exchange.error);
-    assert.equal(shortRequest(chat.messages).previous, undefined);
+    assert.deepEqual(answerRequest(chat.messages), { question });
   });
 
 test("clearing into a new Chat isolates late callbacks from a cancelled session", async () => {
   let finish!: () => void;
   const old = conversation(
-    async () => "test-token",
-    authorized(async () =>
+    async () => assert.fail(),
+    async () =>
       createUIMessageStreamResponse({
         stream: createUIMessageStream<AnswerMessage>({
           execute: async ({ writer }) => {
@@ -148,14 +150,13 @@ test("clearing into a new Chat isolates late callbacks from a cancelled session"
           },
         }),
       }),
-    ),
   );
   const sending = old.sendMessage(message);
   while (!finish) await new Promise((resolve) => setImmediate(resolve));
   await old.stop();
   const fresh = conversation(
-    async () => "test-token",
-    authorized(async () => response(answer)),
+    async () => assert.fail(),
+    async () => response(answer),
   );
   await fresh.sendMessage(message);
   finish();
@@ -168,46 +169,28 @@ test("clearing into a new Chat isolates late callbacks from a cancelled session"
 const challenge = () =>
   Response.json({ verificationRequired: true }, { status: 403 });
 const posted = "POST /api/answer";
-const checked = "GET /api/answer/access";
 const verified = "POST /api/answer/access";
 
-test("first visit sends directly, third submission in a minute checks access and reuses the handshake", async () => {
+test("T1b: rapid consecutive submissions never trigger client-side Turnstile counting or access checks", async () => {
   const calls: string[] = [];
   const chat = conversation(
-    async () => "single-use-turnstile-token",
+    async () => assert.fail("T1b must not proactively invoke Turnstile"),
     async (url, init) => {
       const call = `${init?.method} ${url}`;
       calls.push(call);
-      const token = new Headers(init?.headers).get("x-turnstile-token");
-      if (call === checked) return new Response(null, { status: 401 });
-      if (call === verified) {
-        assert.equal(token, "single-use-turnstile-token");
-        return new Response(null, { status: 204 });
-      }
-      assert.equal(token, null);
+      assert.equal(new Headers(init?.headers).get("x-turnstile-token"), null);
       return response(answer);
     },
   );
-  for (let i = 0; i < 4; i++) await chat.sendMessage(message);
-  assert.deepEqual(calls, [posted, posted, checked, verified, posted, posted]);
+  for (const topic of ["projects", "notes", "thoughts", "about"] as const) {
+    await chat.sendMessage({
+      ...message,
+      metadata: { question: { type: "topic", topic } },
+    });
+  }
+  await chat.sendMessage(message);
+  assert.deepEqual(calls, [posted, posted, posted, posted, posted]);
   assert.ok(exchanges(chat.messages).every((m) => m.complete));
-});
-
-test("the rolling window drops submissions at 60 seconds and a valid pass skips the widget", async (t) => {
-  const calls: string[] = [];
-  let now = 0;
-  t.mock.method(Date, "now", () => now);
-  const chat = conversation(
-    async () => assert.fail(),
-    async (url, init) => {
-      const call = `${init?.method} ${url}`;
-      calls.push(call);
-      if (call === checked) return new Response(null, { status: 204 });
-      return response(answer);
-    },
-  );
-  for (now of [0, 1, 60_000, 60_000]) await chat.sendMessage(message);
-  assert.deepEqual(calls, [posted, posted, posted, checked, posted]);
 });
 
 for (const repeatChallenge of [false, true])
@@ -215,11 +198,17 @@ for (const repeatChallenge of [false, true])
     const requests: RequestInit[] = [];
     const calls: string[] = [];
     const chat = conversation(
-      async () => "token",
+      async () => "single-use-turnstile-token",
       async (url, init) => {
         const call = `${init?.method} ${url}`;
         calls.push(call);
-        if (call === verified) return new Response(null, { status: 204 });
+        if (call === verified) {
+          assert.equal(
+            new Headers(init?.headers).get("x-turnstile-token"),
+            "single-use-turnstile-token",
+          );
+          return new Response(null, { status: 204 });
+        }
         requests.push(init!);
         return requests.length === 1 || repeatChallenge
           ? challenge()
@@ -238,23 +227,6 @@ for (const repeatChallenge of [false, true])
         answerErrors.verification,
       );
   });
-
-test("a proactive handshake consumes the only attempt even if the server challenges again", async () => {
-  const calls: string[] = [];
-  const chat = conversation(
-    async () => "token",
-    async (url, init) => {
-      const call = `${init?.method} ${url}`;
-      calls.push(call);
-      if (call === checked) return new Response(null, { status: 401 });
-      if (call === verified) return new Response(null, { status: 204 });
-      return calls.length <= 2 ? response(answer) : challenge();
-    },
-  );
-  for (let i = 0; i < 3; i++) await chat.sendMessage(message);
-  assert.deepEqual(calls, [posted, posted, checked, verified, posted]);
-  assert.equal(exchanges(chat.messages)[2].error, answerErrors.verification);
-});
 
 for (const [label, reply, expected] of [
   [
@@ -322,34 +294,28 @@ for (const [label, reply, expected] of [
     assert.equal(exchange.answer, undefined);
   });
 
-for (const [stage, status, expected] of [
-  [checked, 429, answerErrors.limited],
-  [checked, 503, answerErrors.unavailable],
-  [verified, 403, answerErrors.verification],
-  [verified, 503, answerErrors.unavailable],
+for (const [status, expected] of [
+  [403, answerErrors.verification],
+  [429, answerErrors.limited],
+  [503, answerErrors.unavailable],
 ] as const)
-  test(`${stage} failure ${status} prevents generation`, async () => {
+  test(`handshake failure ${status} prevents replay`, async () => {
     const calls: string[] = [];
     const chat = conversation(
       async () => "token",
       async (url, init) => {
         const call = `${init?.method} ${url}`;
         calls.push(call);
-        if (call === posted) return response(answer);
-        return new Response(null, { status: stage === call ? status : 401 });
+        if (call === posted) return challenge();
+        return new Response(null, { status });
       },
     );
-    for (let i = 0; i < 3; i++) await chat.sendMessage(message);
-    assert.deepEqual(
-      calls,
-      stage === checked
-        ? [posted, posted, checked]
-        : [posted, posted, checked, verified],
-    );
-    assert.equal(exchanges(chat.messages)[2].error, expected);
+    await chat.sendMessage(message);
+    assert.deepEqual(calls, [posted, verified]);
+    assert.equal(exchanges(chat.messages)[0].error, expected);
   });
 
-for (const stage of ["challenge", "token", "handshake", "check"] as const)
+for (const stage of ["challenge", "token", "handshake"] as const)
   test(`cancelling during ${stage} prevents late verification or replay`, async () => {
     const ready = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
@@ -366,11 +332,6 @@ for (const stage of ["challenge", "token", "handshake", "check"] as const)
       async (url, init) => {
         const call = `${init?.method} ${url}`;
         calls.push(call);
-        if (stage === "check") {
-          if (call === posted) return response(answer);
-          await pause();
-          return new Response(null, { status: 401 });
-        }
         if (call === posted) {
           if (stage === "challenge") await pause();
           return challenge();
@@ -379,10 +340,6 @@ for (const stage of ["challenge", "token", "handshake", "check"] as const)
         return new Response(null, { status: 204 });
       },
     );
-    if (stage === "check") {
-      await chat.sendMessage(message);
-      await chat.sendMessage(message);
-    }
     const sending = chat.sendMessage(message);
     await ready.promise;
     await chat.stop();
@@ -392,7 +349,6 @@ for (const stage of ["challenge", "token", "handshake", "check"] as const)
       challenge: [posted],
       token: [posted],
       handshake: [posted, verified],
-      check: [posted, posted, checked],
     };
     assert.deepEqual(calls, expected[stage]);
     assert.equal(exchanges(chat.messages).at(-1)?.complete, false);

@@ -4,7 +4,6 @@ import {
   answerErrors,
   MAX_BODY_BYTES,
 } from "@/lib/answer/schema";
-import { InvalidContextError } from "@/lib/answer/context.server";
 import { createAnswerStream } from "@/lib/answer/service.server";
 import { isAiEnabled } from "@/config/ai.server";
 import { assessRisk, isSameOriginPost } from "@/lib/answer/access-pass.server";
@@ -100,9 +99,7 @@ export async function POST(request: Request): Promise<Response> {
       ),
       headers: noStore,
     });
-  } catch (cause) {
-    if (cause instanceof InvalidContextError)
-      return reject(400, answerErrors.invalid);
+  } catch {
     return reject(500, answerErrors.failed, "model_error");
   }
 }

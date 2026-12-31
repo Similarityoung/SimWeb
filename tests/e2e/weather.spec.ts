@@ -336,7 +336,7 @@ test("cancelling direct IME composition of /weather restores Backspace and Enter
   expect(await page.evaluate(() => window.__answers.requests.length)).toBe(1);
 });
 
-test("weather stays out of short history and last shown references", async ({
+test("weather stays isolated from stateless AI requests and aligns with Topic capsules", async ({
   page,
 }) => {
   await page.route("**/api/weather", (route) =>
@@ -366,16 +366,12 @@ test("weather stays out of short history and last shown references", async ({
   ).toHaveAttribute("data-state", "complete");
   await expect(
     page.getByTestId("exchange").getByRole("heading", { level: 2 }),
-  ).toHaveText([
-    "What have you been learning?",
-    "Skill /weather",
-    "Skill /weather",
-    "第二篇",
-  ]);
+  ).toHaveText(["Topic Notes", "Skill /weather", "Skill /weather", "第二篇"]);
   const requests = await page.evaluate(() => window.__answers.requests);
-  expect(requests).toHaveLength(2);
-  expect(requests[1].previous?.question).toBe("What have you been learning?");
-  expect(requests[1].lastShownReferences).toHaveLength(5);
+  expect(requests).toEqual([
+    { question: { type: "topic", topic: "notes" } },
+    { question: { type: "text", text: "第二篇" } },
+  ]);
   expect(JSON.stringify(requests)).not.toMatch(/weather|Lisbon/);
 });
 

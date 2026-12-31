@@ -1,6 +1,5 @@
 import { Chat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
-import { ACCESS_TTL_SECONDS } from "@/lib/answer/contract";
 import {
   answerDataSchema,
   answerErrors,
@@ -38,16 +37,18 @@ export function exchanges(messages: readonly AnswerMessage[]): Message[] {
   const result: Message[] = [];
   for (const message of messages) {
     if (message.role === "user" && message.metadata) {
+      const { question } = message.metadata;
       result.push({
         id: message.id,
-        question: questionTextOf(message.metadata.question),
+        question: questionTextOf(question),
+        ...(question.type === "topic" && { topic: question.topic }),
         complete: message.metadata.outcome === "success",
         error: message.metadata.error,
       });
     } else if (message.role === "assistant") {
       const exchange = result.at(-1);
       const part = message.parts.find((p) => p.type === "data-answer");
-      if (exchange && part?.type === "data-answer") {
+      if (exchange && !exchange.skill && part?.type === "data-answer") {
         exchange.text =
           part.data.status === "streaming"
             ? part.data.text
@@ -60,26 +61,12 @@ export function exchanges(messages: readonly AnswerMessage[]): Message[] {
   return result;
 }
 
-export function shortRequest(
+export function answerRequest(
   messages: readonly AnswerMessage[],
 ): AnswerRequest {
   const current = messages.findLast((m) => m.role === "user");
   if (!current?.metadata) throw new Error(answerErrors.invalid);
-  const successful = exchanges(
-    messages.slice(0, messages.indexOf(current)),
-  ).flatMap((m) =>
-    m.complete && m.answer ? [{ question: m.question, answer: m.answer }] : [],
-  );
-  const previous = successful.at(-1);
-  return {
-    question: current.metadata.question,
-    previous: previous
-      ? { question: previous.question, text: previous.answer.text }
-      : undefined,
-    lastShownReferences:
-      successful.findLast((m) => m.answer.references.length)?.answer
-        .references ?? [],
-  };
+  return { question: current.metadata.question };
 }
 
 async function verificationRequired(response: Response) {
@@ -93,35 +80,14 @@ async function verificationRequired(response: Response) {
   );
 }
 
-// Keep only timing hints for this tab, independently of the clearable transcript.
+// Anomaly-only Turnstile (T1b): never count or proactively challenge on the client;
+// only verify when the server explicitly returns 403 { verificationRequired: true }.
 export function createAnswerTransport(
   getToken: (signal?: AbortSignal | null) => Promise<string>,
   fetcher: typeof fetch = fetch,
 ) {
-  const recent: number[] = [];
-  let verifiedUntil = 0;
-
-  async function needsHandshake(signal?: AbortSignal | null) {
-    const now = Date.now();
-    recent.push(now);
-    if (recent.length < 3) return false;
-    const oldest = recent.shift()!;
-    if (now - oldest >= 60_000 || now < verifiedUntil) return false;
-    const status = await fetcher("/api/answer/access", {
-      method: "GET",
-      credentials: "same-origin",
-      cache: "no-store",
-      signal,
-    });
-    signal?.throwIfAborted();
-    if (status.status === 204) return false;
-    if (status.status === 401) return true;
-    throw responseError(status.status);
-  }
-
   async function verify(signal?: AbortSignal | null) {
     signal?.throwIfAborted();
-    verifiedUntil = 0;
     const token = await getToken(signal);
     signal?.throwIfAborted();
     const handshake = await fetcher("/api/answer/access", {
@@ -133,23 +99,19 @@ export function createAnswerTransport(
     });
     signal?.throwIfAborted();
     if (handshake.status !== 204) throw responseError(handshake.status);
-    verifiedUntil = Date.now() + ACCESS_TTL_SECONDS * 1000;
   }
 
   return new DefaultChatTransport<AnswerMessage>({
     api: "/api/answer",
     credentials: "same-origin",
     prepareSendMessagesRequest: ({ messages }) => ({
-      body: shortRequest(messages),
+      body: answerRequest(messages),
     }),
     fetch: async (url, init) => {
       const signal = init?.signal;
       signal?.throwIfAborted();
-      const proactive = await needsHandshake(signal);
-      if (proactive) await verify(signal);
-      signal?.throwIfAborted();
       let response = await fetcher(url, init);
-      if (!proactive && (await verificationRequired(response))) {
+      if (await verificationRequired(response)) {
         await verify(signal);
         signal?.throwIfAborted();
         response = await fetcher(url, init);
