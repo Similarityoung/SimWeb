@@ -1,6 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readPublishedArticles } from "../../src/lib/writing/catalog";
-import { directoryFacets } from "../../src/lib/writing/directory";
+import {
+  DIRECTORY_PAGE_SIZE,
+  directoryFacets,
+  directoryHref,
+} from "../../src/lib/writing/directory";
 import type { Article } from "../../src/lib/writing/types";
 
 const articles = readPublishedArticles("content").map(({ article }) => article);
@@ -100,10 +104,29 @@ function pickChineseTitleFixture(items: readonly Article[]) {
   throw new Error("Could not find a Chinese search fixture in content/");
 }
 
+function pickUntaggedNoteFixture(items: readonly Article[]) {
+  const ordered = [...items].sort(
+    (a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id, "en"),
+  );
+  const index = ordered.findIndex(
+    (article) => article.categories.length === 0 && article.tags.length === 0,
+  );
+  if (index < 0) {
+    throw new Error(
+      "Could not find a note without categories or tags in content/",
+    );
+  }
+  return {
+    article: ordered[index],
+    pageNumber: Math.floor(index / DIRECTORY_PAGE_SIZE) + 1,
+  };
+}
+
 const bodyOnlyFixture = pickBodyOnlyFixture(notes);
 const crossFixture = pickCrossFilterFixture(notes);
 const multiPageTerm = pickMultiPageSearchTerm(notes);
 const chineseFixture = pickChineseTitleFixture(notes);
+const untaggedNoteFixture = pickUntaggedNoteFixture(notes);
 
 function results(page: Page) {
   return page.getByRole("region", { name: "All articles", exact: true });
@@ -858,4 +881,39 @@ test("history navigation discards an unfinished draft and restores both filters"
   await expect(page.getByRole("status")).toHaveText(
     `${matching.length} ${matching.length === 1 ? "note" : "notes"}`,
   );
+});
+
+test("a note without categories or tags omits orphan separators and placeholder copy", async ({
+  page,
+}) => {
+  const { article, pageNumber } = untaggedNoteFixture;
+  const expectedCardDate = new Date(article.date).toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+  const expectedHeaderDate = article.date.slice(0, 10);
+
+  await page.goto(directoryHref("notes", { q: "", page: pageNumber }));
+  const card = results(page).locator(`#article-${article.id} article`);
+  await expect(card).toBeVisible();
+  const cardMeta = card.locator("time").locator("..");
+  await expect(cardMeta).toHaveText(expectedCardDate);
+  await expect(cardMeta.locator(":scope > *")).toHaveCount(1);
+
+  await card.getByRole("link", { name: article.title, exact: true }).click();
+  await expect(page).toHaveURL(
+    new RegExp(`${escapeRegExp(article.href)}(?:\\?|$)`),
+  );
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    article.title,
+  );
+  const header = page.locator("article header");
+  const headerMeta = header.locator("time").locator("..");
+  await expect(headerMeta).toHaveText(expectedHeaderDate);
+  await expect(headerMeta.locator(":scope > *")).toHaveCount(1);
+  await expect(header.locator(":scope > *")).toHaveCount(3);
+  await expect(header.getByRole("list", { name: "Categories" })).toHaveCount(0);
+  await expect(header.getByRole("list", { name: "Tags" })).toHaveCount(0);
 });
