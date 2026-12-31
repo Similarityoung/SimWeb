@@ -3,16 +3,17 @@ import { defineConfig, devices } from "@playwright/test";
 const port = process.env.PLAYWRIGHT_PORT ?? "3100";
 const baseURL = `http://127.0.0.1:${port}`;
 
+export const GUIDANCE_SPECS = [
+  "e2e/theme.spec.ts",
+  "e2e/navigation-hydration.spec.ts",
+  "e2e/reading-flow.spec.ts",
+  "e2e/composer-ime.spec.ts",
+  "e2e/weather.spec.ts",
+] as const;
+
 export default defineConfig({
   testDir: "./tests",
-  testMatch: [
-    "e2e/theme.spec.ts",
-    "e2e/navigation-hydration.spec.ts",
-    "e2e/reading-flow.spec.ts",
-    "e2e/composer-ime.spec.ts",
-    "e2e/weather.spec.ts",
-    "ui/scroll-fade.spec.ts",
-  ],
+  testMatch: [...GUIDANCE_SPECS],
   fullyParallel: true,
   workers: 2,
   retries: process.env.CI ? 1 : 0,

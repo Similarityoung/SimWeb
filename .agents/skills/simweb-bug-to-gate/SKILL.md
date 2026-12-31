@@ -36,6 +36,6 @@ description: >-
 | 仅 `ai_index` 白名单引用 | ❌ 缺口 | `validateAnswer` 仅验属于本次公开候选集                          | `src/` 尚未按 `ai_index` 过滤                                                 |
 | `/weather` 不调模型      | ✅ 已守 | `commands`/`weather/route` 单测 + CI `tests/e2e/weather.spec.ts` | `eslint.config.mjs` 未静态禁止 `src/app/api/weather` 导 `ai`/`src/lib/answer` |
 | 无 E-min 决策层          | ✅ 已守 | ADR-0003 文档 + 单测断言单次 `streamText`（`maxRetries: 0`）     | 无 Lint 阻止未来引入多步工具循环或决策路由层                                  |
-| Turnstile 异常触发+限流  | ⚠️ 部分 | 服务端/客户端单测 + `402`/`429` 不重试                           | `tests/e2e/answer-stream.spec.ts` 未进 CI；WAF 与日预算在外部控制台           |
-| Notes 可无 category/tag  | ✅ 已守 | `taxonomy`/`content`/`directory` 单测 + 每日 `sync-writing` 构建 | 缺无标签卡片 UI 回归；`tests/e2e/directory.spec.ts` 未进 CI                   |
-| CI 性能与免费精简        | ⚠️ 部分 | `ui.yml` 有并发取消/npm 缓存/timeout；零付费后端依赖             | 缺 Chromium 缓存、`scroll-fade` 重复跑 2 次、核心 E2E 未拆入                  |
+| Turnstile 异常触发+限流  | ⚠️ 部分 | 服务端/客户端单测 + `402`/`429` 不重试 + CI `tests/e2e/answer-stream.spec.ts`                           | WAF 与日预算在外部控制台                                                      |
+| Notes 可无 category/tag  | ✅ 已守 | `taxonomy`/`content`/`directory` 单测 + 每日 `sync-writing` 构建 + CI `tests/e2e/directory.spec.ts`（含无分类/标签 UI 回归） | 无                                                                            |
+| CI 性能与免费精简        | ✅ 已守 | `ui.yml` 并发取消/npm 缓存/精确版本 Chromium headless-shell 缓存/单次 `test:ci` 合并执行（无重复 `scroll-fade`，含核心 E2E）/timeout；零付费后端依赖 | 无（全量 Bot 动画 E2E 仅本地按需运行）                                        |
