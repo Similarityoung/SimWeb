@@ -27,7 +27,7 @@ src/
       conversation-provider.tsx 共享布局中的轻量会话宿主（访问首页后按需加载运行时）
       conversation-runtime.tsx 懒加载的 SDK Chat 运行时桥接
       use-conversation.ts     消息、请求状态、提交与清空
-      conversation.ts         SDK Chat、成功判定及短历史投影
+      conversation.ts         SDK Chat、成功判定及无状态单轮请求构造
       commands.ts             静态斜杠命令表与解析规则
       use-skills.ts           非 AI 技能记录与取消边界
       weather.ts              天气响应校验与展示投影
@@ -107,43 +107,43 @@ lib ──> 不依赖 app 和 components
 
 ### 内容接口：同一条内容，只维护一次
 
-文章原稿位于 `Obisidian-Open`，本站 `content` 整个目录只缓存已发布 Markdown，同步时会被整体替换。本地运行 `sync:writing` 时会优先通过 `git check-ignore`（非 Git 目录回退解析 `.gitignore`）跳过源仓库忽略的私有文件，不改变 CI 同步语义。每篇候选文章须有布尔 `draft`；公开文章须有 `title`、`type`、`date`、`summary`、`slug`。`type` 只能为 Notes / Thoughts；`categories` 和 `tags` 经 `lib/writing/taxonomy.ts` 在入口解析并做轻量规范化：兼容 YAML `null`、单个字符串或有限数字，统一 trim、去重、受控别名与大小写归一（`tags` 统一小写），非法对象/布尔类型直接报错；`aliases` 不参与本站契约。`slug` 全局唯一且就是文章 ID，使用小写英文字母、数字和连字符。`catalog.ts` 是同步脚本、全文索引与服务端查询共享的解析和校验入口，确保展示、筛选、URL 参数与 Pagefind 过滤字段共用同一规范值；目录和首页只接收公开摘要，服务端用正文生成阅读页、有界检索摘录和公开全文索引；页面 props 只传摘要，浏览器搜索时可按需获取索引中的正文数据。
+文章原稿位于 `Obisidian-Open`，本站 `content` 整个目录只缓存已发布 Markdown，同步时会被整体替换。本地运行 `sync:writing` 时会优先通过 `git check-ignore`（非 Git 目录回退解析 `.gitignore`）跳过源仓库忽略的私有文件，不改变 CI 同步语义。可选布尔字段 `ai_index` 省略时为 false，非布尔值校验失败。每篇候选文章须有布尔 `draft`；公开文章须有 `title`、`type`、`date`、`summary`、`slug`。`type` 只能为 Notes / Thoughts；`categories` 和 `tags` 经 `lib/writing/taxonomy.ts` 在入口解析并做轻量规范化：兼容 YAML `null`、单个字符串或有限数字，统一 trim、去重、受控别名与大小写归一（`tags` 统一小写），非法对象/布尔类型直接报错；`aliases` 不参与本站契约。`slug` 全局唯一且就是文章 ID，使用小写英文字母、数字和连字符。`catalog.ts` 是同步脚本、全文索引与服务端查询共享的解析和校验入口，确保展示、筛选、URL 参数与 Pagefind 过滤字段共用同一规范值；目录和首页只接收公开摘要，服务端用正文生成阅读页和公开全文索引；页面 props 只传摘要，浏览器搜索时可按需获取索引中的正文数据。
 
 `content.server.ts` 从公开文章源路径生成双链目标索引，`wiki-links.ts` 在正文 Markdown 语法树中将双链转成站内链接；目标不存在时构建失败。目录卡片和首页不接收该索引，代码块保留原文。
 
 内容引用使用判别联合：`{ type: 'project', id } | { type: 'article', id }`。服务端校验模型引用属于本次提供的公开资料，展示时按类型在同一公开目录中解析；不存在的 ID 报错，不生成失效卡片或静默丢弃。文章 ID、分类内 slug 与项目 ID 必须唯一。
 
-项目数据集中在 `lib/projects/data.ts`。每项用可序列化的 `icon` 名称指定图标，卡片组件映射为静态导入的 Lucide 组件；`href` 可省略，无公开链接时渲染展示卡片，有链接时保留外链和跳转箭头。Projects 入口固定展示全部项目；Notes / Thoughts 入口在服务端按日期倒序取前三篇，再随机取剩余两篇。项目与文章只有一份事实源，首页与完整目录使用同一条目和卡片组件。
+项目数据集中在 `lib/projects/data.ts`。每项用可序列化的 `icon` 名称指定图标，卡片组件映射为静态导入的 Lucide 组件；`href` 可省略，无公开链接时渲染展示卡片，有链接时保留外链和跳转箭头。首页四张主题卡片由服务端确定性锁定引用：`About Me` 锁死 0 张、`Projects` 锁定全部 5 个项目、`Notes` 按主分类各取最新 1 篇（最多 5 张，当前稳定覆盖三大主分类共 3 张）、`Thoughts` 锁定全部已索引随笔（当前 4 张；超过 5 篇按主分类轮转取 5 张，不用 Notes 补位）。项目与文章只有一份事实源，首页与完整目录使用同一条目和卡片组件。
 
 Projects 目录由 `ProjectDirectory` 用单列列表装配 `ProjectCard` 的 `directory` 样式，后者共用项目数据、图标映射与链接语义，默认 `compact` 样式继续服务首页回答。目录复用现有 `ui/card.tsx`，与 Notes 使用同一细边框、主题背景和圆角，取消阴影，卡片间距为 16px。项目名作为 h2，角色位于名称下方；桌面图标占独立列，简介与标签对齐标题，小屏简介与标签横跨全部列。仅可点击项目显示箭头及悬停、键盘焦点反馈，不增加客户端状态或依赖。组件与布局依据 [shadcn Card](https://ui.shadcn.com/docs/components/radix/card) 和 [Tailwind 响应式布局](https://tailwindcss.com/docs/responsive-design)，PageShell 的说明为可选，目录 H1 继续由共享 PageTitle 统一。设计以保留风格为准，DESIGN_VARIANCE / MOTION_INTENSITY / VISUAL_DENSITY 为 4 / 2 / 4，已有项目图标承担视觉识别，交互仅用颜色反馈。
 
 ### 回答接口：页面只消费回答结果
 
-`POST /api/answer` 接受严格的 `question` 判别联合（topic 或 text）、可选的上一轮成功问答 `previous`，以及有序的 `lastShownReferences`。长度限制分别为当前问题 300、上一轮问题 300、回答 1,200 字符及最多五个引用；路由按实际流读取字节限制 16 KiB，并验证启用开关、JSON 和同源。
+`POST /api/answer` 为无状态单轮接口，仅接受严格的 `{ question }`（`topic` 或 `text` 判别联合），拒绝 `previous`、`lastShownReferences`、`messages` 等额外字段。问题长度限制 300 字符、回答上限 1,200 字符、单次最多 5 张卡片；路由按实际流读取字节限制 16 KiB，并验证启用开关、JSON 和同源。
 
-`lib/answer/schema.ts` 用 Zod 定义两端契约与标准入口问题。`context.server.ts` 在一次公开快照上完成最新加随机选择、关键词检索、指代定位和候选引用校验；个人简介与全部项目常驻上下文，普通正文最多三篇，每篇 900 字符。`writing/search.server.ts` 仍拥有排序和摘录算法。无文章命中不提前拒绝个人/项目问题。ID、唯一标题、明确序号及唯一对象指代可以定位；其他承接问题要求澄清。
+`lib/answer/schema.ts` 用 Zod 定义两端契约与标准入口问题。`context.server.ts` 按日期降序、同日 ID 升序装入全部 `ai_index: true` 的公开文章元数据和摘要，与个人简介、项目组成字节稳定的 system 前缀。首页四卡与自由提问共用该索引范围；user 消息仅包含 `{ control: { mode, topic, selectedReferences }, untrusted: { text } }`，不携带任何跨轮历史或指代定位。
 
-`service.server.ts` 负责短提示词及一次 `streamText + Output.object`，通过 Vercel AI Gateway 请求 `deepseek/deepseek-v4.1-flash`，`gateway.only` 仅允许 `deepseek`。关闭 thinking、自动重试、续写和直连回退。它把 SDK 已解析的部分对象映射为固定 ID 的 `data-answer`，不手写 SSE 或部分 JSON 解析。最终必须没有上游错误、finishReason 为 stop、schema 与候选引用均有效，才发 complete 与正常 finish；错误事件后出现合法 JSON/stop 仍失败。总超时 30 秒与 request.signal 共同传递给上游。路由只完成 HTTP 检查、调用服务和返回 SDK UI 流。
+`service.server.ts` 负责受控第一人称静态提示词及单次 `streamText + Output.object`，通过 Vercel AI Gateway 请求 `deepseek/deepseek-v4.1-flash`，`gateway.only` 仅允许 `deepseek`。关闭 thinking、自动重试、续写和直连回退，不引入前置决策路由层。它把 SDK 已解析的部分对象映射为固定 ID 的 `data-answer`，不手写 SSE 或部分 JSON 解析。最终必须没有上游错误、finishReason 为 stop、schema 与候选引用均有效，才发 complete 与正常 finish；错误事件后出现合法 JSON/stop 仍失败。总超时 30 秒与 request.signal 共同传递给上游。路由只完成 HTTP 检查、调用服务和返回 SDK UI 流。
 
-问答和握手两个 POST 均要求 `Origin` 存在且等于请求 URL 的 origin，`Sec-Fetch-Site` 存在时必须为 `same-origin`，违反条件的请求直接收到 403 和 `verificationRequired: false`。正常同源首访直接提问。携带无效或过期 Cookie，或缺少 Fetch Metadata 且无有效 Cookie 时，`assessRisk` 让问答路由在模型启动前返回 403 与 `verificationRequired: true`。握手 POST 仅接收一次性 Turnstile token，Siteverify 成功后签发六小时、hostname 绑定且固定到期的 HttpOnly HMAC Cookie。握手 GET 仅查询资格（204 或 401）。签名复用 Turnstile secret，轮换使旧凭据失效。凭据可复制，边缘按 IP 限流。
+问答和握手两个 POST 均要求 `Origin` 存在且等于请求 URL 的 origin，`Sec-Fetch-Site` 存在时必须为 `same-origin`，违反条件的请求直接收到 403 和 `verificationRequired: false`。正常同源首访与连续提问直接进入 `/api/answer`。携带无效或过期 Cookie，或缺少 Fetch Metadata 且无有效 Cookie 时，`assessRisk` 让问答路由在模型启动前返回 403 与 `verificationRequired: true`。握手 POST 仅接收一次性 Turnstile token，Siteverify 成功后签发六小时、hostname 绑定且固定到期的 HttpOnly HMAC Cookie。握手 GET 仅查询资格（204 或 401）。签名复用 Turnstile secret，轮换使旧凭据失效。凭据可复制，边缘按 IP 限流。
 
-`_home/conversation.ts` 在标签页内复用 transport，保留最近两次提交时间与本次握手的本地到期提示。60 秒内第 3 次及后续请求在没有已知有效资格时先 GET 查询，401 才握手。仅收到问答流建立前的显式验证挑战时才可握手并重放原提交一次，主动握手与被动握手共享这一次机会。取消、网络错误、普通 403、402、429、5xx 和流内错误均结束本轮。错误提示沿用 [STATE-01](design/rules.md)，区分额度耗尽、限流与服务不可用。
+`_home/conversation.ts` 在标签页内复用 transport，不做前端计数或主动 Turnstile 挑战（T1b）。仅收到问答流建立前的显式 `403 { verificationRequired: true }` 时才按需握手并重放原提交一次。取消、网络错误、普通 403、402、429、5xx 和流内错误均结束本轮。错误提示沿用 [STATE-01](design/rules.md)，区分额度耗尽、限流与服务不可用。
 
 `telemetry.server.ts` 为每次进入问答路由的 POST 同步写一条脱敏 `ai_request` JSON，记录验证和限流决策、耗时、首段非空文字耗时、用量、费用与结果。SDK `onEnd` 仅提取指标。观测异常独立处理，失败时不等待 usage。WAF 在函数外执行，429 由 Firewall Traffic 核验；生产采用单条按区域和 IP 共享的固定窗口规则，精确匹配 `POST /api/answer` 和 `POST /api/weather`（合计 50 次/10 分钟，排除 `/api/answer/access`，后续模型接口加入同一规则）。环境变量、预算、OIDC、观测字段与上线验收见[AI 与天气设置](ai-answer-setup.md)。
 
-`_home/conversation.ts` 创建 SDK Chat，使用 DefaultChatTransport 将完整消息投影成短请求。只有完整业务结果、正常 stop 且无 error/abort/disconnect 才确认成功；卡片从公开目录解析，未完成结果没有卡片，也不进入短历史。`use-conversation.ts` 在共享根布局 Provider 内使用 useChat 订阅这唯一消息源，视图消息是派生结果，不另存一份会话。清空停止并替换 Chat 实例，旧回调只能影响旧实例；卸载停止请求。
+`_home/conversation.ts` 创建 SDK Chat，使用 DefaultChatTransport 发送单轮 `{ question }`。只有完整业务结果、正常 stop 且无 error/abort/disconnect 才确认成功；卡片从公开目录解析，未完成结果没有卡片。`use-conversation.ts` 在共享根布局 Provider 内使用 useChat 订阅这唯一消息源，视图消息是派生结果，不另存一份会话。清空停止并替换 Chat 实例，旧回调只能影响旧实例；卸载停止请求。
 
-校验归数据入口：Composer 规范化自由输入，主题入口构造固定枚举，提交 Hook 与短请求投影直接使用 `Question`；服务端 HTTP 路由仍独立校验不可信请求。模型最终结构由 SDK 的 `Output.object({ schema: answerSchema })` 校验，`validateAnswer` 只检查本轮候选引用和澄清规则。浏览器流入口使用同一个 `answerDataSchema`；当前 AI SDK 7 的类型键是 `answer`、运行时查找键是 `data-answer`，配置两个键指向同一 schema，确保入口校验实际执行。浏览器目录可能落后于服务端，引用存在性仍在客户端成功判定时检查。资格 Cookie 在验签前检查格式和签名，验签后信任本站签发的声明结构，只判断协议版本、hostname 与到期时间；资格查询和问答是独立请求，各自鉴权。同步提交门禁保证一个 Chat 只提交一轮，资格流程按顺序执行，不维护共享 Promise；各异步阶段的取消边界继续保留。
+校验归数据入口：Composer 规范化自由输入，主题入口构造固定枚举，提交 Hook 与单轮请求构造直接使用 `Question`；服务端 HTTP 路由仍独立校验不可信请求。模型最终结构由 SDK 的 `Output.object({ schema: answerSchema })` 校验，`validateAnswer` 只检查本轮候选引用并应用服务端锁定的 `fixedReferences`。浏览器流入口使用同一个 `answerDataSchema`；当前 AI SDK 7 的类型键是 `answer`、运行时查找键是 `data-answer`，配置两个键指向同一 schema，确保入口校验实际执行。浏览器目录可能落后于服务端，引用存在性仍在客户端成功判定时检查。资格 Cookie 在验签前检查格式和签名，验签后信任本站签发的声明结构，只判断协议版本、hostname 与到期时间；资格查询和问答是独立请求，各自鉴权。同步提交门禁保证一个 Chat 只提交一轮，握手流程按顺序执行，不维护共享 Promise；各异步阶段的取消边界继续保留。
 
-会话在同标签页站内导航中保留，刷新、关闭标签页或清空重置，不使用 localStorage、sessionStorage 或服务端持久化。请求处理中离开首页仍继续接收，返回显示真实进度。页面保留完整会话，每次只上传上一轮成功问答和最近非空卡片列表。客户端历史仅辅助理解，不是作者事实。
+展示记录在同标签页站内导航中保留，刷新、关闭标签页或清空重置，不使用 localStorage、sessionStorage 或服务端持久化。请求处理中离开首页仍继续接收，返回显示真实进度。每次请求在模型与服务端语义上完全独立、无跨轮上下文。点击主题卡片直接触发 `topic` 请求并保留输入框未发送草稿，对话区使用与 `WeatherExchange` 同款的左对齐 `Topic` 胶囊与细竖线，自由提问保留右侧气泡。
 
 `AnswerContent` 直接展示已到达的文字，卡片等待客户端确认正常结束后一次呈现。已删除预写回答、分类轮选、模拟分块、展示时间线和计时 Hook。HomeExperience 只在请求中禁止提交；起草、Bot、清空、阅读返回继续复用原交互。流更新不会强制抢回上滚位置，读屏不逐块重复全文。完成动作只对当前页面新完成的回答触发，返回历史不重播。
 
-回答模块可以依赖 projects、writing 和配置，资料模块不能反向依赖 answer；浏览器只能导入 `answer/contract` 与 `answer/schema`，不能导入服务端上下文或 provider。不引入向量库、工具循环、模型基类或全站状态库。AI Gateway、共享 WAF 限流与异常触发 Turnstile 的取舍依据见 [ADR 0003](adr/0003-ai-gateway-waf-and-anomaly-turnstile.md)，部署与运维配置见[AI 与天气设置](ai-answer-setup.md)。
+回答模块可以依赖 projects、writing 和配置，资料模块不能反向依赖 answer；`app/api/weather` 经 ESLint 静态禁止导入 `ai` / `@ai-sdk/*` / `lib/answer`；浏览器只能导入 `answer/contract` 与 `answer/schema`，不能导入服务端上下文或 provider。不引入向量库、工具循环、决策路由层、模型基类或全站状态库。AI Gateway、共享 WAF 限流与异常触发 Turnstile 的取舍依据见 [ADR 0003](adr/0003-ai-gateway-waf-and-anomaly-turnstile.md)，部署与运维配置见[AI 与天气设置](ai-answer-setup.md)。
 
 #### 斜杠命令与天气入口
 
-`_home/commands.ts` 定义静态命令表和解析规则；Composer 依据原始选区给出补全，提交时单独精确匹配。`use-skills.ts` 在根 Provider 中仅保存展示记录，按提交时已有的 AI 轮数插入视图；共用忙碌状态，清空取消并丢弃迟到结果。`weather.ts` 从一次校验后的响应生成卡片数据和读屏播报文本，`components/weather-card.tsx` 展示技能调用和天气卡片。命令和结果不进入 Chat、`Question`、握手或短历史。
+`_home/commands.ts` 定义静态命令表和解析规则；Composer 依据原始选区给出补全，提交时单独精确匹配。`use-skills.ts` 在根 Provider 中仅保存展示记录，按提交时已有的 AI 轮数插入视图；共用忙碌状态，清空取消并丢弃迟到结果。`weather.ts` 从一次校验后的响应生成卡片数据和读屏播报文本，`components/weather-card.tsx` 展示技能调用和天气卡片。命令和结果不进入 Chat、`Question` 或问答请求。
 
 同源空 `POST /api/weather` 仅在 Vercel 生产 HTTPS 入口、具有平台标记且入口已核验时读取 [Geo 头](https://vercel.com/docs/headers/request-headers)。仅将取整至 0.1° 的经纬度发送至 [Open-Meteo](https://open-meteo.com/en/docs)，请求当前温度、天气码、昼夜标志与五日高低温；服务端 3 秒、浏览器 6 秒超时，联动取消。仅返回地名、摄氏温度、天气描述、归一化天象场景、昼夜标志与五日预报，卡片将 Open-Meteo 每日高低温取整至整度展示；422 无定位、429 限流、503 不可用，响应不缓存，不记录位置或原始异常。免费服务仅用于非商业用途，结果下方按[许可](https://open-meteo.com/en/licence)展示数据来源及 CC BY 4.0 链接。
 
@@ -187,7 +187,7 @@ Bot 内 `behavior.ts` 定义候选及生命周期：待机有五种完整表情�
 
 两个目录由 `app/_writing/directory.tsx` 的 `WritingDirectory({ kind })` 统一装配：读取摘要，以共享规则生成静态默认页，再用 Suspense 承载 `directory.client.tsx`。后者负责 Notes 输入草稿与检索状态，以及两目录的 URL、分页和 DOM 定位；不重复筛选、排序或分页。Thoughts 查询由共享规则规范为仅含页码，因此始终同步浏览摘要，不调用搜索。两页面继续导出各自 metadata，标题下说明可省略。
 
-`lib/writing/directory.ts` 是目录规则的唯一入口：规范化并按目录元数据解析查询（trim、大小写与别名容错）、按维度交叉统计当前结果集的动态元数据计数（频次降序、隐藏 0 命中未选项、保留已选已知项）、按条件取交集、日期排序、固定每页 10 条。readDirectoryQuery、resolveDirectoryQuery、directoryHref、directoryFacets 与 browseDirectory 共用栏目的查询规则：Notes 支持 q/category/tag/page，Thoughts 只接受 page，输入中其余条件不影响结果也不进入阅读返回链接。无搜索词时同步处理摘要；有搜索词时由 `search.client.ts` 懒加载 Pagefind 与过滤索引，按维度获取交叉计数并先过滤全部命中，再用同一分页规则只读取当前页最多 10 个句柄的 data()。Pagefind 的内部 ID 不能当文章 ID；通过 meta.articleId 校验并映射现有摘要，类型或 URL 不符整页失败。data() 可能包含完整搜索文本，并非只有短摘录。Agent 的 search.server.ts 仍只负责回答中的前三篇摘录，并将 `categories` 纳入与 `tags` 同级的检索评分。
+`lib/writing/directory.ts` 是目录规则的唯一入口：规范化并按目录元数据解析查询（trim、大小写与别名容错）、按维度交叉统计当前结果集的动态元数据计数（频次降序、隐藏 0 命中未选项、保留已选已知项）、按条件取交集、日期排序、固定每页 10 条。readDirectoryQuery、resolveDirectoryQuery、directoryHref、directoryFacets 与 browseDirectory 共用栏目的查询规则：Notes 支持 q/category/tag/page，Thoughts 只接受 page，输入中其余条件不影响结果也不进入阅读返回链接。无搜索词时同步处理摘要；有搜索词时由 `search.client.ts` 懒加载 Pagefind 与过滤索引，按维度获取交叉计数并先过滤全部命中，再用同一分页规则只读取当前页最多 10 个句柄的 data()。Pagefind 的内部 ID 不能当文章 ID；通过 meta.articleId 校验并映射现有摘要，类型或 URL 不符整页失败。data() 可能包含完整搜索文本，并非只有短摘录。
 
 为避免 Pagefind 把长词回退到代码中的单字母，`search.client.ts` 在 `resolved.q` 匹配 `/^[A-Za-z]{10,}$/` 时，与普通查询并行执行一次带双引号的整词搜索。检查只按 `kind` 筛选，避免当前分类或标签遮住另一维度的可选项。引号仅用于此次检查。若 `results.length` 为 0，主查询、分类和标签共用该空响应，再由 `paginateDirectory` 和 `buildDirectoryFacets` 处理页码和计数，片段请求为 0。整词存在时沿用三份普通响应及其相关度顺序。检查失败时走目录搜索的错误与刷新流程。
 
@@ -210,7 +210,7 @@ URL 是已提交条件的事实源，草稿不覆盖历史导航。原生 Histor
 - 服务端给首页传递的是可序列化的公开摘要，不传正文、文件路径或草稿；模型只收到本次选中的文章资料。
 - `article-card.tsx` 只依赖公开数据类型、基础组件和链接组件，可供首页交互与服务端目录共同使用。
 - 文章打开动效由 `article-transition.tsx` 的小型客户端入口与服务端 `article-reader.tsx` 的标题区共享 React ViewTransition 名称；只给实际点击的卡片命名，避免会话中重复文章冲突。文章与项目卡片采用 stretched-link 结构（`<article>` 为根、标题内放 `<Link>` / `<a>` 并以 `::after` 扩展整卡点击区），满足 WCAG 2.5.3 且正文解析仍在服务端；`article-reader.tsx` 同时剔除与 frontmatter `title` 完全重复的首行 Markdown `# ` 标题。浏览器不支持视图过渡或用户要求减少动态效果时直接导航。依据 [Next.js 视图过渡指南](https://nextjs.org/docs/app/guides/view-transitions) 与 [WCAG 2.5.3 Label in Name](https://www.w3.org/WAI/WCAG21/Understanding/label-in-name.html)。
-- `lib/answer/contract.ts` 持有零依赖的共享常量与类型，`lib/answer/schema.ts` 在此基础上定义 Zod 校验；根布局 `ConversationProvider` 与静态目录/阅读页不导入 `ai` / `@ai-sdk/react` / `zod`，访问首页后按需加载 `conversation-runtime.tsx`，Turnstile `<Script>` 仅在问答路由明确要求验证或连发资格查询返回 401 时挂载。
+- `lib/answer/contract.ts` 持有零依赖的共享常量与类型，`lib/answer/schema.ts` 在此基础上定义 Zod 校验；根布局 `ConversationProvider` 与静态目录/阅读页不导入 `ai` / `@ai-sdk/react` / `zod`，访问首页后按需加载 `conversation-runtime.tsx`，Turnstile `<Script>` 仅在问答路由明确返回 `403 verificationRequired: true` 时挂载。
 - 不用一个混合导出的 `index.ts` 同时暴露内容查询、正文解析与客户端卡片。服务端查询入口与浏览器可用入口保持明确分离。
 - `globals.css` 仅保留主题定义、基础样式、全站容器 utility 和必要关键帧。业务布局使用 Tailwind，shadcn 提供基础组件，不承担问答或内容规则。
 

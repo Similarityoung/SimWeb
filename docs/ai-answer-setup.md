@@ -2,7 +2,7 @@
 
 本文档是 AI 问答（`POST /api/answer`、`/api/answer/access`）与天气入口（`POST /api/weather`）在环境变量、Turnstile、共享 WAF 限流、预算、可观测性与验证方面的唯一运维与配置说明。模块接口契约见[前端架构](frontend-architecture.md)，技术选型与边界决策见 [ADR 0003](adr/0003-ai-gateway-waf-and-anomaly-turnstile.md)。
 
-首页四个快捷入口与自由问题统一经 Vercel AI Gateway 调用 `deepseek/deepseek-v4.1-flash`。每轮最多生成一次，`gateway.only: ["deepseek"]` 固定提供方，`deepseek.thinking.type: "disabled"` 关闭推理，`maxRetries: 0`。只有正常结束（`finishReason === "stop"` 且无上游错误）并通过结构与引用校验的结果才能显示卡片并进入下一轮短历史。
+首页四个快捷入口与自由问题统一经 Vercel AI Gateway 调用 `deepseek/deepseek-v4.1-flash`，全部为无状态单轮、第一人称回答（不携带跨轮历史或先前卡片）。每轮最多生成一次，`gateway.only: ["deepseek"]` 固定提供方，`deepseek.thinking.type: "disabled"` 关闭推理，`maxRetries: 0`。只有正常结束（`finishReason === "stop"` 且无上游错误）并通过结构与引用校验的结果才能显示卡片。
 
 ## 环境变量
 
@@ -24,7 +24,7 @@
 - 推荐使用项目 OIDC：执行 `vercel env pull .env.local` 拉取 12 小时有效的 `VERCEL_OIDC_TOKEN`。
 - 或在本机设置个人 `AI_GATEWAY_API_KEY` 作为本地回退。仅 `NEXT_PUBLIC_TURNSTILE_SITE_KEY` 会暴露到浏览器，其余凭据只留在服务端。未启用或缺少可用 Gateway 凭据时，`POST /api/answer` 返回 `503`。
 
-本地访问使用 `http://localhost:3000/`，确保浏览器 `Origin` 与 Next.js 构造的请求 URL 一致。服务端强制限制：请求体 16 KiB（按实际读取字节计量）、当前与上一轮问题各 300 字符、上一轮与生成回答各 1,200 字符、最近卡片最多 5 条、正文摘录最多 3 篇各 900 字符、输出最多 2,048 tokens、上游总超时 30 秒（路由 `maxDuration = 35`）。真实输入用量包含输出 schema、公开资料与短历史。
+本地访问使用 `http://localhost:3000/`，确保浏览器 `Origin` 与 Next.js 构造的请求 URL 一致。服务端强制限制：请求体 16 KiB（按实际读取字节计量）、单轮问题上限 300 字符、生成回答上限 1,200 字符、单次最多 5 张卡片、文章只提供 `ai_index: true` 的公开元数据和摘要、输出最多 2,048 tokens、上游总超时 30 秒（路由 `maxDuration = 35`）。真实输入用量包含输出 schema 与稳定公开资料前缀。
 
 参考：[Gateway OIDC](https://vercel.com/docs/ai-gateway/authentication-and-byok/oidc)、[Provider Options](https://vercel.com/docs/ai-gateway/models-and-providers/provider-options)、[SDK streamText](https://ai-sdk.dev/docs/reference/ai-sdk-core/stream-text)。
 
@@ -34,11 +34,10 @@
 | ---------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | 硬拒边界（不挑战）     | `POST /api/answer` 或 `POST /api/answer/access` 缺少 `Origin`、跨源，或 `Sec-Fetch-Site` 存在且不为 `same-origin` | 直接返回 `403` 与 `verificationRequired: false`，零模型调用，不提供 Turnstile 绕过。           |
 | 强服务端异常（触发验证） | 携带 `simweb_answer_access` Cookie，但签名、版本、hostname 无效或已过期                     | 路由在模型启动前返回 `403` 与 `verificationRequired: true`，允许客户端握手 1 次并重放原提交。  |
-| 弱服务端异常（触发验证） | 无有效 Cookie 且缺失 `Sec-Fetch-Site` 头                                                    | 同上，返回 `403` + `verificationRequired: true`（现代同源浏览器首访自带 `same-origin` 直接放行）。 |
-| 客户端连发提示（摩擦层） | 无已知有效资格时，同标签页 60 秒内第 3 次及以后提交                                         | 先请求 `GET /api/answer/access`；`204` 直接提问，`401` 才加载 Turnstile。仅作体验摩擦，脚本可绕开。 |
+| 弱服务端异常（触发验证） | 无有效 Cookie 且缺失 `Sec-Fetch-Site` 头                                                    | 同上，返回 `403` + `verificationRequired: true`（现代同源浏览器首访与连续提问自带 `same-origin` 直接放行）。 |
 
-- 单次提交合计至多执行 1 次握手（主动握手与被动挑战共享这一次机会）。浏览器按需加载 `interaction-only` widget，将 300 秒内有效的单次 token 仅通过 `POST /api/answer/access` 的 `x-turnstile-token` 头提交。服务端在 4 秒内向 Siteverify 核验 `success`、`hostname` 与 `action === "answer"`；失败或缺密钥时终止，取消信号贯穿握手与模型流。普通 `403`、`402`、`429`、`5xx`、网络与流内异常均不自动重试。
-- 验证通过后签发 host-only、`HttpOnly`、`SameSite=Lax`、`Path=/api` 的 Cookie（HTTPS 附加 `Secure`），绑定协议版本、hostname 与固定 6 小时到期时间（不滑动续期）。同域标签页共享，不同域名各自签发。清空聊天取消当前请求，但保留最近提交时间提示与 Cookie。凭据可被持有人复制，不承担身份或配额扣减职责。
+- 浏览器不维护前端计数或主动挑战（T1b），仅在服务端明确返回 `403 verificationRequired: true` 时触发握手。单次提交至多执行 1 次握手：按需加载 `interaction-only` widget，将 300 秒内有效的单次 token 仅通过 `POST /api/answer/access` 的 `x-turnstile-token` 头提交。服务端在 4 秒内向 Siteverify 核验 `success`、`hostname` 与 `action === "answer"`；失败或缺密钥时终止，取消信号贯穿握手与模型流。普通 `403`、`402`、`429`、`5xx`、网络与流内异常均不自动重试。
+- 验证通过后签发 host-only、`HttpOnly`、`SameSite=Lax`、`Path=/api` 的 Cookie（HTTPS 附加 `Secure`），绑定协议版本、hostname 与固定 6 小时到期时间（不滑动续期）。同域标签页共享，不同域名各自签发。清空聊天取消当前请求，但保留已签发的访问资格 Cookie。凭据可被持有人复制，不承担身份或配额扣减职责。
 
 参考：[Turnstile 客户端配置](https://developers.cloudflare.com/turnstile/get-started/client-side-rendering/widget-configurations/)、[Turnstile Siteverify](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/)。
 
@@ -53,7 +52,7 @@
 5. **生产验收清单**：
    - **入口与路径变体**：验证 `www.simi.host` 与 `sim-web.vercel.app` 均受同一 WAF 规则保护；`POST /api/answer/` 与 `POST /api/weather/` 返回 `308` 不进入 Handler；缺 `Origin` 返回 `403`；带 query 的 `/api/answer?x=1` 仍命中 WAF。
    - **共享限流边界**：同区域同 IP 交替调用 `POST /api/answer` 与 `POST /api/weather`，确认合计第 50 次放行、第 51 次返回 `429`，`/api/answer/access` 不消耗计数；核对 `Retry-After` 与窗口恢复。
-   - **异常触发 Turnstile**：确认现代同源首访零 Turnstile / 零握手直接问答；伪造/过期 Cookie 或缺失 `Sec-Fetch-Site` 时返回 `403` + `verificationRequired: true`（零模型调用），握手一次后 6 小时内同域多标签复用且跨域隔离；同标签 60 秒第 3 次无资格触发前端握手。
+   - **异常触发 Turnstile（T1b）**：确认现代同源浏览器连续点击四张主题卡与自由提问均零 Turnstile / 零握手直接问答；伪造/过期 Cookie 或缺失 `Sec-Fetch-Site` 时返回 `403` + `verificationRequired: true`（零模型调用），握手一次后 6 小时内同域多标签复用且跨域隔离。
    - **Gateway 与预算**：单次真实冒烟确认锁定 DeepSeek、关闭 thinking、结构化引用、usage 与费用完整；在受控低预算环境演练 `402`（记录 `gateway_402` / `budget_exceeded`，零重试）；真实浏览器中断生成后，结合 Runtime Logs 与 Gateway Request Logs 核对上游取消、用量与费用。
 6. **回滚步骤**：先在 Vercel Firewall `View Audit Log` 使用 `Restore Configuration` 恢复上一版 WAF 规则，再回滚部署或将 `AI_ANSWER_ENABLED` 设为 `false`（若涉及 DNS 变更则同步恢复记录）；禁止回退为直连提供方。
 

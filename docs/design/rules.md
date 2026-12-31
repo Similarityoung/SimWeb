@@ -57,7 +57,7 @@
 
 Composer 命令菜单（INT-01/04、VIS-05、A11Y-01/02）：按 [WAI-ARIA combobox](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/) 保持输入框焦点，方向键导航，有高亮候选时 Enter、无修饰 Tab、点击或轻触只补全，保留焦点；有效无参技能渲染为输入框内暖强调柔底轻胶囊（去 `/`），Backspace 移除，继续输入参数自动还原纯文本；未知或带多余参数命令保持静默且无胶囊装饰。Esc 收起，菜单关闭后 Tab 正常离开，Shift+Tab 始终反向导航。组合输入期间隐藏候选并阻止提交，结束后 500ms 内拦截假回车。见 `tests/e2e/weather.spec.ts`。
 
-天气记录（VIS-02/04/05、INT-02/04、STATE-01/02/03、A11Y-01/02）：左对齐的 `Skill /weather` 胶囊标题与 1px 细竖线轨道区别于用户气泡；结果卡片按 Tool UI 排版比例（左上地名/展示型温度/高低温与状态、右上 11×11 点阵天象、底部无边框五日预报条、卡外静音署名与 CC BY 4.0 链接）呈现，加载态使用同构骨架扫光，错误态落在同一左轨内。明暗主题下均允许长地名、说明和署名在 320px 换行。复用会话滚动、等待和最终播报。见 `tests/ui/weather.spec.ts`。
+天气与主题入口记录（VIS-02/03/04/05、TYPE-01、INT-02/04、STATE-01/02/03、A11Y-01/02）：斜杠技能与首页四张主题卡片共用左对齐 `font-mono text-code` 胶囊标题（`Skill [CloudSun weather]` / `Topic [Icon Label]`，暖强调柔底 `rounded-lg` + `text-accent-ink`）与 1px 细竖线轨道，与右侧自由提问气泡分层；点击主题卡片保留输入框未发送草稿。天气结果卡片按 Tool UI 排版比例（左上地名/展示型温度/高低温与状态、右上 11×11 点阵天象、底部无边框五日预报条、卡外静音署名与 CC BY 4.0 链接）呈现，加载态使用同构骨架扫光，错误态落在同一左轨内。明暗主题下均允许长地名、说明、回答文本和署名在 320px 换行。复用会话滚动、等待和最终播报。见 `tests/ui/weather.spec.ts` 与 `tests/ui/topic-capsule.spec.ts`。
 
 候选：**INT-05** 网格方向键漫游 + Home/End；先作为 A11Y-01 的子项，主题卡改动时升级为正式规则。
 
