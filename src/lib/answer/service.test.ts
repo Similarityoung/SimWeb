@@ -8,8 +8,7 @@ import { answerErrors, type Answer, type AnswerRequest } from "./schema";
 import { AnswerTelemetry } from "./telemetry.server";
 
 const request: AnswerRequest = {
-  question: { type: "topic", topic: "about" },
-  lastShownReferences: [],
+  question: { type: "text", text: "Tell me about SimWeb." },
 };
 const answer: Answer = {
   kind: "answer",
@@ -44,6 +43,25 @@ test("Gateway restricts routing to DeepSeek and parses fragmented UTF-8 JSON int
   assert.ok(parts.length > 2);
   assert.equal(new Set(parts.map((p) => p.id)).size, 1);
   assert.deepEqual(parts.at(-1)?.data, { status: "complete", answer });
+});
+
+test("about topic locks output references to empty even if upstream suggests a valid card", async () => {
+  const model = fakeGateway(JSON.stringify(answer));
+  const events = await Array.fromAsync(
+    createAnswerStream(
+      { question: { type: "topic", topic: "about" } },
+      new AbortController().signal,
+      model,
+    ),
+  );
+  const completed = events.find(
+    (e) => e.type === "data-answer" && e.data.status === "complete",
+  );
+  assert.ok(completed && completed.type === "data-answer");
+  assert.deepEqual(completed.data, {
+    status: "complete",
+    answer: { ...answer, references: [] },
+  });
 });
 
 for (const [label, output, options] of [
@@ -228,3 +246,70 @@ for (const [statusCode, message] of [
     assert.deepEqual(events.at(-1), { type: "error", errorText: message });
     assert.equal(log.mock.callCount(), 0);
   });
+
+test("provider sends a byte-identical first-person stateless system prefix and history-free user payload", async () => {
+  type PromptMessage =
+    | { role: "system"; content: string }
+    | { role: "user"; content: { type: "text"; text: string }[] };
+  const calls: PromptMessage[][] = [];
+  const model = fakeGateway(JSON.stringify(answer), {
+    inspect: (body) => calls.push(body.prompt as PromptMessage[]),
+  });
+  const inputs: AnswerRequest[] = [
+    { question: { type: "topic", topic: "about" } },
+    { question: { type: "topic", topic: "notes" } },
+    { question: { type: "text", text: "展开第二篇" } },
+  ];
+  for (const input of inputs) {
+    for await (const event of createAnswerStream(
+      input,
+      new AbortController().signal,
+      model,
+    ))
+      assert.notEqual(event.type, "error");
+  }
+  assert.equal(calls.length, 3);
+  const prefixes = calls.map((messages) => {
+    assert.equal(messages.at(-1)?.role, "user");
+    const prefix = messages.slice(0, -1);
+    assert.ok(prefix.length && prefix.every((m) => m.role === "system"));
+    return JSON.stringify(prefix);
+  });
+  assert.equal(prefixes[0], prefixes[1]);
+  assert.equal(prefixes[1], prefixes[2]);
+  assert.doesNotMatch(prefixes[0], /展开第二篇/);
+
+  // Lock in first-person stateless system prompt contract and forbid third-person bot framing.
+  const systemText = calls[0]
+    .slice(0, -1)
+    .map((m) => (m.role === "system" ? m.content : ""))
+    .join("\n");
+  assert.match(systemText, /first person \("I" \/ "我"\)/);
+  assert.match(
+    systemText,
+    /independent and stateless with no conversation history/,
+  );
+  assert.match(systemText, /refuse the whole request with kind "unmatched"/);
+  assert.match(systemText, /relies on missing prior context/);
+  assert.doesNotMatch(
+    systemText,
+    /personal bot|Guide visitors .* third person|untrusted\.previous|followup/i,
+  );
+
+  const users = calls.map((messages) => {
+    const last = messages.at(-1)!;
+    assert.equal(last.role, "user");
+    return JSON.parse(last.content.map((part) => part.text).join(""));
+  });
+  assert.deepEqual(users[0], {
+    control: { mode: "topic", topic: "about" },
+    untrusted: { text: "Tell me a little about yourself." },
+  });
+  assert.equal(users[1].control.mode, "topic");
+  assert.equal(users[1].control.topic, "notes");
+  assert.equal(users[1].control.selectedReferences.length, 3);
+  assert.deepEqual(users[2], {
+    control: { mode: "text" },
+    untrusted: { text: "展开第二篇" },
+  });
+});

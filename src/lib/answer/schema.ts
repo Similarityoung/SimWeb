@@ -60,13 +60,6 @@ export const answerSchema = z
   );
 export const answerRequestSchema = z.strictObject({
   question: questionSchema,
-  previous: z
-    .strictObject({
-      question: questionText,
-      text: z.string().trim().min(1).max(MAX_ANSWER_LENGTH),
-    })
-    .optional(),
-  lastShownReferences: referencesSchema,
 });
 export const answerDataSchema = z.discriminatedUnion("status", [
   z.strictObject({

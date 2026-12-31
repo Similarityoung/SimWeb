@@ -11,7 +11,6 @@ import { gatewayResponse } from "../../../../tests/answer-upstream";
 const origin = "https://www.simi.host";
 const body = {
   question: { type: "text", text: "PRIVATE question" },
-  lastShownReferences: [],
 };
 const answer = JSON.stringify({
   kind: "answer",
@@ -64,6 +63,11 @@ test("disabled, missing Gateway credentials and production static keys fail befo
   const { network, events } = observe(t);
   delete process.env.AI_ANSWER_ENABLED;
   assert.equal((await POST(request())).status, 503);
+  assert.equal(
+    (await POST(request({}, { question: { type: "topic", topic: "notes" } })))
+      .status,
+    503,
+  );
   process.env.AI_ANSWER_ENABLED = "true";
   delete process.env.AI_GATEWAY_API_KEY;
   assert.equal((await POST(request())).status, 503);
@@ -71,7 +75,7 @@ test("disabled, missing Gateway credentials and production static keys fail befo
   process.env.AI_GATEWAY_API_KEY = "fixture";
   assert.equal((await POST(request())).status, 503);
   assert.equal(network.mock.callCount(), 0);
-  assert.equal(events.length, 3);
+  assert.equal(events.length, 4);
   assert.ok(events.every((line) => JSON.parse(line).outcome === "unavailable"));
 });
 
@@ -125,14 +129,14 @@ test("missing or foreign Origin and conflicting Fetch Metadata are hard denials,
   }
 });
 
-test("body bounds, format, schema and withdrawn references fail before a model request", async (t) => {
+test("body bounds, format, schema and legacy history fields fail before a model request", async (t) => {
   const { network, events } = observe(t);
   assert.equal(
     (await POST(request({ "Content-Type": "text/plain" }))).status,
     415,
   );
   for (const text of ["x".repeat(3000), null, 3, " \n", "x".repeat(301)]) {
-    const input = request({}, { ...body, question: { type: "text", text } });
+    const input = request({}, { question: { type: "text", text } });
     assert.equal((await POST(input)).status, 400);
   }
   const stream = new ReadableStream({
@@ -155,16 +159,15 @@ test("body bounds, format, schema and withdrawn references fail before a model r
     duplex: "half",
   } as RequestInit);
   assert.equal((await POST(oversized)).status, 400);
-  const withdrawn = request(
-    {},
-    {
-      ...body,
-      lastShownReferences: [{ type: "article", id: "withdrawn" }],
-    },
-  );
-  assert.equal((await POST(withdrawn)).status, 400);
+  for (const legacy of [
+    { ...body, previous: { question: "hi", text: "prior" } },
+    { ...body, lastShownReferences: [{ type: "article", id: "withdrawn" }] },
+    { ...body, messages: [{ role: "user", content: "hi" }] },
+  ]) {
+    assert.equal((await POST(request({}, legacy))).status, 400);
+  }
   assert.equal(network.mock.callCount(), 0);
-  assert.equal(events.length, 8);
+  assert.equal(events.length, 10);
   assert.ok(events.every((line) => JSON.parse(line).outcome === "invalid"));
 });
 

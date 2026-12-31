@@ -10,6 +10,9 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
       window.__answers.manual = true;
     });
     await page.getByRole("button", { name: /^Notes/ }).click();
+    await expect(
+      page.getByRole("heading", { level: 2, name: "Topic Notes" }),
+    ).toBeVisible();
     await expect
       .poll(() => page.evaluate(() => window.__answers.pending.length))
       .toBe(1);
@@ -36,7 +39,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
       "data-state",
       "complete",
     );
-    await expect(page.getByTestId("answer").getByRole("link")).toHaveCount(5);
+    await expect(page.getByTestId("answer").getByRole("link")).toHaveCount(3);
     await expect(
       page.getByRole("button", { name: "Send question" }),
     ).toBeEnabled();
@@ -72,8 +75,10 @@ test("clear cancels a pending response and starts a clean session", async ({
   );
   await expect(page.getByTestId("exchange")).toHaveCount(1);
   expect(
-    await page.evaluate(() => window.__answers.requests.at(-1)?.previous),
-  ).toBeUndefined();
+    await page.evaluate(() =>
+      Object.keys(window.__answers.requests.at(-1) ?? {}),
+    ),
+  ).toEqual(["question"]);
 });
 
 test("navigation preserves a live request without replaying it", async ({
@@ -107,9 +112,7 @@ test("navigation preserves a live request without replaying it", async ({
   expect(await page.evaluate(() => window.__answers.requests.length)).toBe(1);
 });
 
-test("disconnect after complete data never shows cards or becomes history", async ({
-  page,
-}) => {
+test("disconnect after complete data never shows cards", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => {
     window.__answers.manual = true;
@@ -129,9 +132,9 @@ test("disconnect after complete data never shows cards or becomes history", asyn
   await expect
     .poll(() => page.evaluate(() => window.__answers.pending.length))
     .toBe(1);
-  expect(
-    await page.evaluate(() => window.__answers.requests.at(-1)?.previous),
-  ).toBeUndefined();
+  expect(await page.evaluate(() => window.__answers.requests.at(-1))).toEqual({
+    question: { type: "topic", topic: "notes" },
+  });
   await page.evaluate(() => window.__answers.flush());
   await expect(page.getByTestId("answer").last()).toHaveAttribute(
     "data-state",
@@ -174,15 +177,29 @@ test("stream updates do not pull a reader away from earlier messages", async ({
   expect(await region.evaluate((element) => element.scrollTop)).toBe(0);
 });
 
-test("first visit skips Turnstile and the third submission checks access across clear", async ({
+test("T1b skips Turnstile across rapid topic and free-text submissions with 0/5/3/4 cards", async ({
   page,
 }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: /^Projects/ }).click();
-  await expect(page.getByTestId("answer")).toHaveAttribute(
-    "data-state",
-    "complete",
-  );
+  for (const [label, expectedCards] of [
+    ["About Me", 0],
+    ["Projects", 5],
+    ["Notes", 3],
+    ["Thoughts", 4],
+  ] as const) {
+    await page.getByRole("button", { name: new RegExp(`^${label}`) }).click();
+    const current = page.getByTestId("exchange").last();
+    await expect(
+      current.getByRole("heading", { level: 2, name: `Topic ${label}` }),
+    ).toBeVisible();
+    await expect(current.getByTestId("answer")).toHaveAttribute(
+      "data-state",
+      "complete",
+    );
+    await expect(
+      current.getByTestId("answer").getByRole("article"),
+    ).toHaveCount(expectedCards);
+  }
   await page.getByRole("combobox").fill("再介绍一下");
   await page.getByRole("button", { name: "Send question" }).click();
   await expect(page.getByTestId("answer").last()).toHaveAttribute(
@@ -205,21 +222,16 @@ test("first visit skips Turnstile and the third submission checks access across 
   expect(await page.evaluate(() => window.__answers.accessChecks)).toBe(0);
   expect(await page.evaluate(() => window.__answers.handshakes)).toBe(0);
   expect(await page.evaluate(() => !!window.turnstile)).toBe(false);
-  expect(await page.evaluate(() => window.__answers.requests.length)).toBe(2);
-  await page.getByRole("button", { name: "Clear conversation" }).click();
-  await page.getByRole("button", { name: /^About Me/ }).click();
-  await expect(page.getByTestId("answer")).toHaveAttribute(
-    "data-state",
-    "complete",
-  );
-  expect(await page.evaluate(() => window.__answers.accessChecks)).toBe(1);
-  expect(await page.evaluate(() => window.__answers.tokens)).toEqual([
-    "test-token-1",
+  expect(await page.evaluate(() => window.__answers.requests)).toEqual([
+    { question: { type: "topic", topic: "about" } },
+    { question: { type: "topic", topic: "projects" } },
+    { question: { type: "topic", topic: "notes" } },
+    { question: { type: "topic", topic: "thoughts" } },
+    { question: { type: "text", text: "再介绍一下" } },
   ]);
-  expect(await page.evaluate(() => window.__answers.requests.length)).toBe(3);
 });
 
-test("server challenge replays the short request once without duplicating the exchange", async ({
+test("server challenge replays the stateless request once without duplicating the exchange", async ({
   page,
 }) => {
   await page.goto("/");
@@ -235,6 +247,9 @@ test("server challenge replays the short request once without duplicating the ex
   const requests = await page.evaluate(() => window.__answers.requests);
   expect(requests).toHaveLength(2);
   expect(requests[1]).toEqual(requests[0]);
+  expect(requests[0]).toEqual({
+    question: { type: "topic", topic: "projects" },
+  });
   expect(await page.evaluate(() => window.__answers.accessChecks)).toBe(0);
   expect(await page.evaluate(() => window.__answers.tokens)).toEqual([
     "test-token-1",

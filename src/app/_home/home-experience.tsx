@@ -55,7 +55,7 @@ export function HomeExperience({ catalog }: { catalog: PublicCatalog }) {
 
   function ask(question: Question) {
     if (answerInProgress) return;
-    setDraft("");
+    if (question.type === "text") setDraft("");
     setHoveredTopic(undefined);
     if (question.type === "topic") setFocused(false);
     void submit(question, catalog);

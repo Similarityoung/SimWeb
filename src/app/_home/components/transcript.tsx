@@ -1,10 +1,79 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
-import { textLanguage } from "@/lib/utils";
+import { cn, textLanguage } from "@/lib/utils";
+import { topicById } from "../topics";
 import { AnswerContent } from "./answer-content";
 import { WeatherExchange } from "./weather-card";
-import type { Message, PublicCatalog } from "../types";
+import type { AnswerExchange, Message, PublicCatalog, TopicId } from "../types";
+
+function ExchangeBody({
+  message,
+  catalog,
+}: {
+  message: AnswerExchange;
+  catalog: PublicCatalog;
+}) {
+  return (
+    <>
+      {message.text && <AnswerContent message={message} catalog={catalog} />}
+      {message.error ? (
+        <p
+          role="alert"
+          className={cn("text-body text-accent", message.text && "mt-3")}
+        >
+          {message.error}
+        </p>
+      ) : !message.text ? (
+        <p
+          data-testid="waiting-indicator"
+          aria-hidden
+          className="flex items-center gap-2 font-mono text-code text-muted-foreground"
+        >
+          <span>One moment</span>
+          <span className="waiting-dots">
+            <span className="waiting-dot" />
+            <span className="waiting-dot" />
+            <span className="waiting-dot" />
+          </span>
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+// Reuses WeatherExchange visual grammar (VIS-02/03/04, TYPE-01, A11Y-01/02)
+// so Topic cards and /weather share one left-aligned shortcut capsule family.
+function TopicExchange({
+  message,
+  topicId,
+  catalog,
+}: {
+  message: AnswerExchange;
+  topicId: TopicId;
+  catalog: PublicCatalog;
+}) {
+  const topic = topicById[topicId];
+  const Icon = topic.icon;
+  return (
+    <>
+      <h2
+        lang="en"
+        aria-label={`Topic ${topic.label}`}
+        className="mb-2.5 flex items-center gap-2 font-mono text-code text-muted-foreground"
+      >
+        <span>Topic</span>{" "}
+        <span className="inline-flex items-center gap-1.5 rounded-lg bg-accent/10 px-2 py-0.5 font-mono text-code font-medium text-accent-ink dark:bg-accent/15">
+          <Icon className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
+          <span>{topic.label}</span>
+        </span>
+      </h2>
+      <div className="ml-1 min-w-0 border-l border-border-strong pl-3.5">
+        <ExchangeBody message={message} catalog={catalog} />
+      </div>
+    </>
+  );
+}
 
 export function Transcript({
   messages,
@@ -79,6 +148,12 @@ export function Transcript({
             >
               {message.skill === "weather" ? (
                 <WeatherExchange message={message} />
+              ) : message.topic ? (
+                <TopicExchange
+                  message={message}
+                  topicId={message.topic}
+                  catalog={catalog}
+                />
               ) : (
                 <>
                   <h2
@@ -87,27 +162,7 @@ export function Transcript({
                   >
                     {message.question}
                   </h2>
-                  {message.text && (
-                    <AnswerContent message={message} catalog={catalog} />
-                  )}
-                  {message.error ? (
-                    <p role="alert" className="mt-3 text-body text-accent">
-                      {message.error}
-                    </p>
-                  ) : !message.text ? (
-                    <p
-                      data-testid="waiting-indicator"
-                      aria-hidden
-                      className="flex items-center gap-2 font-mono text-code text-muted-foreground"
-                    >
-                      <span>One moment</span>
-                      <span className="waiting-dots">
-                        <span className="waiting-dot" />
-                        <span className="waiting-dot" />
-                        <span className="waiting-dot" />
-                      </span>
-                    </p>
-                  ) : null}
+                  <ExchangeBody message={message} catalog={catalog} />
                 </>
               )}
             </article>

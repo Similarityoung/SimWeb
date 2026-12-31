@@ -1,4 +1,4 @@
-import type { Answer } from "@/lib/answer/contract";
+import type { Answer, TopicId } from "@/lib/answer/contract";
 import type { Project } from "@/lib/projects/types";
 import type { ArticleSummary } from "@/lib/writing/types";
 import type { Weather } from "./weather";
@@ -20,9 +20,14 @@ export type SkillMessage = Exchange & {
   forecast?: Weather;
   after: number;
   answer?: never;
+  topic?: never;
 };
-export type Message =
-  (Exchange & { skill?: never; answer?: Answer }) | SkillMessage;
+export type AnswerExchange = Exchange & {
+  skill?: never;
+  topic?: TopicId;
+  answer?: Answer;
+};
+export type Message = AnswerExchange | SkillMessage;
 export type ResolvedContent =
   | { type: "project"; item: Project }
   | { type: "article"; item: ArticleSummary };

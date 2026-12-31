@@ -2,23 +2,10 @@ import { useId, useState } from "react";
 import { motion } from "motion/react";
 import { useReducedMotion } from "@/lib/browser-signals";
 import { HIGHLIGHT_TRANSITION, respectReducedMotion } from "@/lib/motion";
-import {
-  ArrowUpRight,
-  Feather,
-  Folder,
-  NotebookPen,
-  UserRound,
-} from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { topics } from "../topics";
 import type { Question } from "../types";
-
-const icons = {
-  projects: Folder,
-  notes: NotebookPen,
-  thoughts: Feather,
-  about: UserRound,
-};
 
 export function TopicShortcuts({
   compact,
@@ -54,7 +41,7 @@ export function TopicShortcuts({
       }}
     >
       {topics.map((topic) => {
-        const Icon = icons[topic.id];
+        const Icon = topic.icon;
         return (
           <button
             key={topic.id}

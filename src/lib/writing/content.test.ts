@@ -40,6 +40,7 @@ test("published articles come from frontmatter; drafts and non-article files sta
     );
     const result = readPublishedArticles(directory);
     assert.equal(result.length, 1);
+    assert.equal(result[0].article.aiIndex, false);
     assert.equal(result[0].article.href, "/notes/a-note");
     assert.deepEqual(result[0].article.categories, ["Go"]);
     assert.equal(result[0].article.body.trim(), "Body for a-note");
@@ -154,4 +155,20 @@ test("server queries expose summaries and original bodies at the matching route"
     assert.ok(getArticle(summary.kind, summary.slug)?.body);
   }
   assert.equal(getArticle("notes", "../../README"), undefined);
+});
+
+test("ai_index accepts only boolean opt-in", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "simweb-index-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const parse = (value: string) => {
+    writeFileSync(
+      path.join(dir, "note.md"),
+      article("note", `ai_index: ${value}\n`),
+    );
+    return readPublishedArticles(dir)[0].article.aiIndex;
+  };
+  assert.equal(parse("true"), true);
+  assert.equal(parse("false"), false);
+  for (const value of ['"true"', "null", "1"])
+    assert.throws(() => parse(value), /ai_index/);
 });

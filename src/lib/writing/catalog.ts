@@ -43,6 +43,8 @@ export function readPublishedArticles(
     );
     if (typeof data.draft !== "boolean")
       throw new Error(`${file}: draft must be true or false`);
+    if (data.ai_index !== undefined && typeof data.ai_index !== "boolean")
+      throw new Error(`${file}: ai_index must be true or false`);
     if (data.draft) return [];
 
     const title = nonemptyString(data.title, "title", file);
@@ -71,6 +73,7 @@ export function readPublishedArticles(
         file,
         article: {
           id: slug,
+          aiIndex: data.ai_index === true,
           slug,
           kind,
           title,

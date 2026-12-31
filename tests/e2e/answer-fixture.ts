@@ -27,7 +27,21 @@ declare global {
     };
   }
 }
-const published = readPublishedArticles("content").map((p) => p.article);
+const published = readPublishedArticles("content")
+  .map((p) => p.article)
+  .filter((a) => a.aiIndex);
+
+function latestPerCategory(articles: typeof published) {
+  const seen = new Set<string>();
+  return articles
+    .filter((article) => {
+      const key = article.categories[0] ?? "";
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, 5);
+}
 async function frames(answer: Answer) {
   return (
     await createUIMessageStreamResponse({
@@ -76,14 +90,22 @@ export const test = base.extend<{ answerMock: void }>({
           kind: topic === "unmatched" ? "unmatched" : "answer",
           text:
             topic === "unmatched"
-              ? "I can only discuss the author's projects and published writing. Please ask about those."
+              ? "I can only discuss my background, projects, and indexed writing. Please ask about those."
               : "Hello! Here is a selection of my projects and published writing, based on the public information on this site.",
           references:
-            topic === "projects"
-              ? projects.map((p) => ({ type: "project", id: p.id }))
-              : [...articles.slice(0, 3), ...articles.slice(3).slice(-2)].map(
-                  (a) => ({ type: "article", id: a.id }),
-                ),
+            topic === "about" || topic === "unmatched"
+              ? []
+              : topic === "projects"
+                ? projects.map((p) => ({ type: "project", id: p.id }))
+                : topic === "notes"
+                  ? latestPerCategory(articles).map((a) => ({
+                      type: "article",
+                      id: a.id,
+                    }))
+                  : articles.slice(0, 5).map((a) => ({
+                      type: "article",
+                      id: a.id,
+                    })),
         });
       }
       await page.route(

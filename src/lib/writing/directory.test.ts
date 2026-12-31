@@ -19,6 +19,7 @@ function article(
 ): ArticleSummary {
   return {
     id,
+    aiIndex: false,
     slug: id,
     kind: "notes",
     title: id,

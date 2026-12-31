@@ -246,7 +246,7 @@ test("writing and project cards use article roots with stretched heading links",
   );
 });
 
-test("topic submission and clearing also clear the unfinished input", async ({
+test("topic submission preserves unfinished draft while free-text submit and clear reset it", async ({
   page,
 }) => {
   await page.goto("/");
@@ -254,6 +254,16 @@ test("topic submission and clearing also clear the unfinished input", async ({
   await input.fill("An unfinished question");
   await page.getByRole("button", { name: /^Notes/ }).click();
   await expect(page.getByTestId("exchange")).toHaveCount(1);
+  await expect(
+    page.getByRole("heading", { level: 2, name: "Topic Notes" }),
+  ).toBeVisible();
+  await expect(input).toHaveValue("An unfinished question");
+  await expect(page.getByTestId("answer")).toHaveAttribute(
+    "data-state",
+    "complete",
+  );
+  await page.getByRole("button", { name: "Send question" }).click();
+  await expect(page.getByTestId("exchange")).toHaveCount(2);
   await expect(input).toHaveValue("");
   await input.fill("Another unfinished question");
   await page.getByRole("button", { name: "Clear conversation" }).click();
