@@ -121,7 +121,7 @@ Projects 目录由 `ProjectDirectory` 用单列列表装配 `ProjectCard` 的 `d
 
 `POST /api/answer` 为无状态单轮接口，仅接受严格的 `{ question }`（`topic` 或 `text` 判别联合），拒绝 `previous`、`lastShownReferences`、`messages` 等额外字段。问题长度限制 300 字符、回答上限 1,200 字符、单次最多 5 张卡片；路由按实际流读取字节限制 16 KiB，并验证启用开关、JSON 和同源。
 
-`lib/answer/schema.ts` 用 Zod 定义两端契约与标准入口问题。`context.server.ts` 按日期降序、同日 ID 升序装入全部 `ai_index: true` 的公开文章元数据和摘要，与个人简介、项目组成字节稳定的 system 前缀。首页四卡与自由提问共用该索引范围；user 消息仅包含 `{ control: { mode, topic, selectedReferences }, untrusted: { text } }`，不携带任何跨轮历史或指代定位。
+`lib/answer/schema.ts` 用 Zod 定义两端契约与标准入口问题，`lib/answer/language.server.ts` 按 RFC 9110 `Accept-Language` 权重解析 Topic 回复语言（中文优先为 `zh-CN`，其余默认 `en`）。`context.server.ts` 按日期降序、同日 ID 升序装入全部 `ai_index: true` 的公开文章元数据和摘要，与个人简介、项目组成字节稳定的 system 前缀。首页四卡与自由提问共用该索引范围；user 消息仅包含 `{ control: { mode, topic?, language?, selectedReferences? }, untrusted: { text } }`（仅 `topic` 模式写入 `language` 并对齐对应语言的主题问句，`text` 模式不写入 `language` 并跟随访客输入语言），不携带任何跨轮历史或指代定位。
 
 `service.server.ts` 负责受控第一人称静态提示词及单次 `streamText + Output.object`，通过 Vercel AI Gateway 请求 `deepseek/deepseek-v4.1-flash`，`gateway.only` 仅允许 `deepseek`。关闭 thinking、自动重试、续写和直连回退，不引入前置决策路由层。它把 SDK 已解析的部分对象映射为固定 ID 的 `data-answer`，不手写 SSE 或部分 JSON 解析。最终必须没有上游错误、finishReason 为 stop、schema 与候选引用均有效，才发 complete 与正常 finish；错误事件后出现合法 JSON/stop 仍失败。总超时 30 秒与 request.signal 共同传递给上游。路由只完成 HTTP 检查、调用服务和返回 SDK UI 流。
 

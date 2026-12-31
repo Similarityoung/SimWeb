@@ -18,12 +18,14 @@ export {
   questionTextOf,
   referenceKey,
   topicQuestions,
+  topicQuestionsByLanguage,
   type Answer,
   type AnswerData,
   type AnswerRequest,
   type ContentReference,
   type Question,
   type TopicId,
+  type TopicLanguage,
 } from "./contract";
 
 export const topicSchema = z.enum(["projects", "notes", "thoughts", "about"]);

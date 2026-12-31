@@ -5,7 +5,7 @@ import {
   ACCESS_COOKIE,
   issueAccessPass,
 } from "@/lib/answer/access-pass.server";
-import { answerErrors } from "@/lib/answer/contract";
+import { answerErrors, topicQuestionsByLanguage } from "@/lib/answer/contract";
 import { gatewayResponse } from "../../../../tests/answer-upstream";
 
 const origin = "https://www.simi.host";
@@ -316,4 +316,67 @@ test("local cancellation propagates to the Gateway and closes with one aborted e
   assert.equal(network.mock.callCount(), 1);
   assert.equal(events.length, 1);
   assert.equal(JSON.parse(events[0]).outcome, "aborted");
+});
+
+test("POST /api/answer drives Topic control.language from Accept-Language while leaving text mode unset", async (t) => {
+  const { network } = observe(t);
+  const cases = [
+    {
+      headers: { "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8" },
+      payload: { question: { type: "topic", topic: "notes" } },
+      expectedLanguage: "zh-CN" as const,
+      expectedText: topicQuestionsByLanguage["zh-CN"].notes,
+    },
+    {
+      headers: { "Accept-Language": "en-US,en;q=0.9,zh-CN;q=0.8" },
+      payload: { question: { type: "topic", topic: "notes" } },
+      expectedLanguage: "en" as const,
+      expectedText: topicQuestionsByLanguage.en.notes,
+    },
+    {
+      headers: { "Accept-Language": "en;q=0.5,zh-TW;q=0.9" },
+      payload: { question: { type: "topic", topic: "about" } },
+      expectedLanguage: "zh-CN" as const,
+      expectedText: topicQuestionsByLanguage["zh-CN"].about,
+    },
+    {
+      headers: { "Accept-Language": "zh-CN,zh;q=0.9" },
+      payload: { question: { type: "text", text: "What is SimWeb?" } },
+      expectedLanguage: undefined,
+      expectedText: "What is SimWeb?",
+    },
+  ];
+
+  const systemPrefixes: string[] = [];
+  for (const item of cases) {
+    const response = await POST(request(item.headers, item.payload));
+    assert.equal(response.status, 200);
+    assert.match(await response.text(), /"status":"complete"/);
+
+    const [, init] = network.mock.calls.at(-1)!.arguments;
+    const upstreamBody = JSON.parse(String(init?.body)) as {
+      prompt: Array<
+        | { role: "system"; content: string }
+        | { role: "user"; content: { type: "text"; text: string }[] }
+      >;
+    };
+    const prefix = upstreamBody.prompt.slice(0, -1);
+    systemPrefixes.push(JSON.stringify(prefix));
+    const userMessage = upstreamBody.prompt.at(-1)!;
+    assert.equal(userMessage.role, "user");
+    const userPayload = JSON.parse(
+      userMessage.content.map((part) => part.text).join(""),
+    );
+
+    if (item.expectedLanguage) {
+      assert.equal(userPayload.control.mode, "topic");
+      assert.equal(userPayload.control.language, item.expectedLanguage);
+    } else {
+      assert.equal(userPayload.control.mode, "text");
+      assert.equal("language" in userPayload.control, false);
+    }
+    assert.equal(userPayload.untrusted.text, item.expectedText);
+  }
+
+  assert.equal(new Set(systemPrefixes).size, 1);
 });

@@ -9,7 +9,23 @@ import {
   type Answer,
   type AnswerRequest,
   type ContentReference,
+  type TopicId,
+  type TopicLanguage,
 } from "./schema";
+
+type AnswerControl =
+  | {
+      mode: "text";
+      topic?: never;
+      language?: never;
+      selectedReferences?: never;
+    }
+  | {
+      mode: "topic";
+      topic: TopicId;
+      language: TopicLanguage;
+      selectedReferences?: ContentReference[];
+    };
 
 const MAX_TOPIC_ARTICLES = 5;
 
@@ -67,6 +83,7 @@ function selectRoundRobinByCategory(
 export function buildAnswerContext(
   request: AnswerRequest,
   published: readonly PublishedArticle[] = getPublishedArticles(),
+  topicLanguage: TopicLanguage = "en",
 ) {
   const indexed = published
     .filter(({ article }) => article.aiIndex)
@@ -79,7 +96,7 @@ export function buildAnswerContext(
     ...projects.map((p) => referenceKey({ type: "project", id: p.id })),
     ...indexed.map((p) => referenceKey({ type: "article", id: p.article.id })),
   ]);
-  const text = questionTextOf(request.question);
+  const text = questionTextOf(request.question, topicLanguage);
   const topic =
     request.question.type === "topic" ? request.question.topic : undefined;
   const selection =
@@ -100,6 +117,17 @@ export function buildAnswerContext(
         : topic === "notes" || topic === "thoughts"
           ? selection.map((p) => ({ type: "article", id: p.article.id }))
           : undefined;
+  const control: AnswerControl =
+    request.question.type === "topic"
+      ? {
+          mode: "topic",
+          topic: request.question.topic,
+          language: topicLanguage,
+          ...(request.question.topic !== "about" && {
+            selectedReferences: fixedReferences,
+          }),
+        }
+      : { mode: "text" };
   return {
     candidates,
     fixedReferences,
@@ -128,11 +156,7 @@ export function buildAnswerContext(
       articles: indexed.map(articleInfo),
     },
     data: {
-      control: {
-        mode: request.question.type,
-        topic,
-        selectedReferences: topic === "about" ? undefined : fixedReferences,
-      },
+      control,
       untrusted: { text },
     },
   };

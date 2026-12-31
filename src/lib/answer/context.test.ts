@@ -5,7 +5,11 @@ import {
   type PublishedArticle,
 } from "@/lib/writing/catalog";
 import { projects } from "@/lib/projects/data";
-import { answerRequestSchema, type AnswerRequest } from "./schema";
+import {
+  answerRequestSchema,
+  topicQuestionsByLanguage,
+  type AnswerRequest,
+} from "./schema";
 import { buildAnswerContext, validateAnswer } from "./context.server";
 
 function article(
@@ -279,11 +283,10 @@ test("missing-reference free-text questions pass straight through with zero pre-
     assert.deepEqual(context.data, {
       control: {
         mode: "text",
-        topic: undefined,
-        selectedReferences: undefined,
       },
       untrusted: { text },
     });
+    assert.equal("language" in context.data.control, false);
     assert.deepEqual(
       validateAnswer(
         {
@@ -349,6 +352,51 @@ test("unindexed articles cannot enter knowledge, topic cards, or validated refer
       context,
     ),
   );
+});
+
+test("topic requests emit control.language with matching prompt text while text requests omit control.language", () => {
+  const sample = [
+    article("note-1", { kind: "notes", categories: ["Agent"] }),
+    article("thought-1", { kind: "thoughts", categories: ["Engineering"] }),
+  ];
+
+  for (const topic of ["about", "projects", "notes", "thoughts"] as const) {
+    const zh = buildAnswerContext(
+      { question: { type: "topic", topic } },
+      sample,
+      "zh-CN",
+    );
+    assert.equal(zh.data.control.mode, "topic");
+    assert.equal(zh.data.control.language, "zh-CN");
+    assert.equal(
+      zh.data.untrusted.text,
+      topicQuestionsByLanguage["zh-CN"][topic],
+    );
+    assert.match(zh.data.untrusted.text, /\p{Script=Han}/u);
+
+    const en = buildAnswerContext(
+      { question: { type: "topic", topic } },
+      sample,
+      "en",
+    );
+    assert.equal(en.data.control.mode, "topic");
+    assert.equal(en.data.control.language, "en");
+    assert.equal(en.data.untrusted.text, topicQuestionsByLanguage.en[topic]);
+    assert.doesNotMatch(en.data.untrusted.text, /\p{Script=Han}/u);
+
+    assert.equal(JSON.stringify(zh.knowledge), JSON.stringify(en.knowledge));
+  }
+
+  const freeText = buildAnswerContext(
+    request("Tell me about SimWeb"),
+    sample,
+    "zh-CN",
+  );
+  assert.deepEqual(freeText.data, {
+    control: { mode: "text" },
+    untrusted: { text: "Tell me about SimWeb" },
+  });
+  assert.equal("language" in freeText.data.control, false);
 });
 
 test("an empty topic pool exposes selectedReferences: [] and blocks unrelated cards", () => {
