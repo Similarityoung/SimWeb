@@ -8,14 +8,14 @@
 
 所有活跃变量均列在 [.env.example](../.env.example)。基础站点（静态目录与正文）无需任何环境变量。
 
-| 变量名                           | 作用域             | 用途与现行约定                                                                                                                               |
-| -------------------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AI_ANSWER_ENABLED`              | 服务端（仅 Production 设为 `true`） | 公开 AI 问答总开关，默认关闭（`false`）；仅值为 `true` 时启用，Preview 与未核验环境保持关闭。                                               |
-| `VERCEL_OIDC_TOKEN`              | 服务端             | Vercel AI Gateway 项目 OIDC 凭据。Vercel 部署环境在请求上下文自动注入；本地开发可用 `vercel env pull .env.local` 获取 12 小时短期 token。 |
-| `AI_GATEWAY_API_KEY`             | 服务端（**仅本地可选**） | 本地开发可选静态回退密钥，**不在 Production 或 Preview 设置**。SDK 优先使用静态 key；Vercel 非开发环境检测到该变量会自动关闭本站问答。       |
-| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | 客户端公开         | Cloudflare Turnstile 站点密钥，用于按需渲染 `interaction-only` widget。                                                                      |
-| `TURNSTILE_SECRET_KEY`           | 服务端             | 同时用于 Turnstile Siteverify 校验与 6 小时访问资格 Cookie 的 HMAC-SHA256 签名；轮换会使旧凭据立即失效。                                      |
-| `WEATHER_VERIFIED_HOSTS`         | 服务端             | 允许调用 `POST /api/weather` 的生产域名白名单（逗号分隔，无协议与空格），默认空即关闭。Production 为 `www.simi.host,sim-web.vercel.app`。     |
+| 变量名                           | 作用域                              | 用途与现行约定                                                                                                                            |
+| -------------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `AI_ANSWER_ENABLED`              | 服务端（仅 Production 设为 `true`） | 公开 AI 问答总开关，默认关闭（`false`）；仅值为 `true` 时启用，Preview 与未核验环境保持关闭。                                             |
+| `VERCEL_OIDC_TOKEN`              | 服务端                              | Vercel AI Gateway 项目 OIDC 凭据。Vercel 部署环境在请求上下文自动注入；本地开发可用 `vercel env pull .env.local` 获取 12 小时短期 token。 |
+| `AI_GATEWAY_API_KEY`             | 服务端（**仅本地可选**）            | 本地开发可选静态回退密钥，**不在 Production 或 Preview 设置**。SDK 优先使用静态 key；Vercel 非开发环境检测到该变量会自动关闭本站问答。    |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | 客户端公开                          | Cloudflare Turnstile 站点密钥，用于按需渲染 `interaction-only` widget。                                                                   |
+| `TURNSTILE_SECRET_KEY`           | 服务端                              | 同时用于 Turnstile Siteverify 校验与 6 小时访问资格 Cookie 的 HMAC-SHA256 签名；轮换会使旧凭据立即失效。                                  |
+| `WEATHER_VERIFIED_HOSTS`         | 服务端                              | 允许调用 `POST /api/weather` 的生产域名白名单（逗号分隔，无协议与空格），默认空即关闭。Production 为 `www.simi.host,sim-web.vercel.app`。 |
 
 ## 本地开发配置
 
@@ -30,11 +30,11 @@
 
 ## Turnstile 与访问资格
 
-| 信号类别               | 触发条件                                                                                    | 处理与边界                                                                                     |
-| ---------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| 硬拒边界（不挑战）     | `POST /api/answer` 或 `POST /api/answer/access` 缺少 `Origin`、跨源，或 `Sec-Fetch-Site` 存在且不为 `same-origin` | 直接返回 `403` 与 `verificationRequired: false`，零模型调用，不提供 Turnstile 绕过。           |
-| 强服务端异常（触发验证） | 携带 `simweb_answer_access` Cookie，但签名、版本、hostname 无效或已过期                     | 路由在模型启动前返回 `403` 与 `verificationRequired: true`，允许客户端握手 1 次并重放原提交。  |
-| 弱服务端异常（触发验证） | 无有效 Cookie 且缺失 `Sec-Fetch-Site` 头                                                    | 同上，返回 `403` + `verificationRequired: true`（现代同源浏览器首访与连续提问自带 `same-origin` 直接放行）。 |
+| 信号类别                 | 触发条件                                                                                                          | 处理与边界                                                                                                   |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| 硬拒边界（不挑战）       | `POST /api/answer` 或 `POST /api/answer/access` 缺少 `Origin`、跨源，或 `Sec-Fetch-Site` 存在且不为 `same-origin` | 直接返回 `403` 与 `verificationRequired: false`，零模型调用，不提供 Turnstile 绕过。                         |
+| 强服务端异常（触发验证） | 携带 `simweb_answer_access` Cookie，但签名、版本、hostname 无效或已过期                                           | 路由在模型启动前返回 `403` 与 `verificationRequired: true`，允许客户端握手 1 次并重放原提交。                |
+| 弱服务端异常（触发验证） | 无有效 Cookie 且缺失 `Sec-Fetch-Site` 头                                                                          | 同上，返回 `403` + `verificationRequired: true`（现代同源浏览器首访与连续提问自带 `same-origin` 直接放行）。 |
 
 - 浏览器不维护前端计数或主动挑战（T1b），仅在服务端明确返回 `403 verificationRequired: true` 时触发握手。单次提交至多执行 1 次握手：按需加载 `interaction-only` widget，将 300 秒内有效的单次 token 仅通过 `POST /api/answer/access` 的 `x-turnstile-token` 头提交。服务端在 4 秒内向 Siteverify 核验 `success`、`hostname` 与 `action === "answer"`；失败或缺密钥时终止，取消信号贯穿握手与模型流。普通 `403`、`402`、`429`、`5xx`、网络与流内异常均不自动重试。
 - 验证通过后签发 host-only、`HttpOnly`、`SameSite=Lax`、`Path=/api` 的 Cookie（HTTPS 附加 `Secure`），绑定协议版本、hostname 与固定 6 小时到期时间（不滑动续期）。同域标签页共享，不同域名各自签发。清空聊天取消当前请求，但保留已签发的访问资格 Cookie。凭据可被持有人复制，不承担身份或配额扣减职责。
@@ -62,16 +62,16 @@
 
 每次进入 `POST /api/answer` 同步写入一条单行 `ai_request` JSON 事件（`try { console.info(...); } catch {}`），采集或写入异常不会影响回答。
 
-| 字段                                       | 说明                                                                                                                               |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `event` / `endpoint` / `model`             | 固定 `ai_request`、`answer` 与当前模型 ID（`deepseek/deepseek-v4.1-flash`）                                                        |
-| `requestId` / `gatewayGenerationId`        | 应用生成的 UUID；`gatewayGenerationId` 仅接受官方 `gen_<ULID>` 格式，其他值记为 `null`                                             |
-| `region`                                   | `process.env.VERCEL_REGION ?? null`                                                                                                |
-| `verificationDecision`                     | `reused`、`challenged`、`skipped`、`denied`                                                                                        |
-| `rateLimitDecision`                        | `passed`、`app_rejected`、`upstream_429`、`gateway_402`（边缘 WAF 429 查看 Firewall Traffic）                                      |
-| `outcome`                                  | `success`、`model_error`、`rate_limited`、`budget_exceeded`、`timeout`、`aborted`、`invalid`、`verification_denied`、`unavailable` |
-| `ttftMs` / `durationMs`                    | 成功时首个非空 `partial.text` 耗时与总耗时（毫秒），缺失或失败时 `ttftMs` 为 `null`                                                |
-| `inputTokens` / `outputTokens` / `cacheReadTokens` / `costUsd` | 经 `streamText` `onEnd` 读取（`usage.inputTokenDetails?.cacheReadTokens`，费用优先 `gatewayCost` 其次 `cost`），缺失记为 `null` |
+| 字段                                                           | 说明                                                                                                                               |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `event` / `endpoint` / `model`                                 | 固定 `ai_request`、`answer` 与当前模型 ID（`deepseek/deepseek-v4.1-flash`）                                                        |
+| `requestId` / `gatewayGenerationId`                            | 应用生成的 UUID；`gatewayGenerationId` 仅接受官方 `gen_<ULID>` 格式，其他值记为 `null`                                             |
+| `region`                                                       | `process.env.VERCEL_REGION ?? null`                                                                                                |
+| `verificationDecision`                                         | `reused`、`challenged`、`skipped`、`denied`                                                                                        |
+| `rateLimitDecision`                                            | `passed`、`app_rejected`、`upstream_429`、`gateway_402`（边缘 WAF 429 查看 Firewall Traffic）                                      |
+| `outcome`                                                      | `success`、`model_error`、`rate_limited`、`budget_exceeded`、`timeout`、`aborted`、`invalid`、`verification_denied`、`unavailable` |
+| `ttftMs` / `durationMs`                                        | 成功时首个非空 `partial.text` 耗时与总耗时（毫秒），缺失或失败时 `ttftMs` 为 `null`                                                |
+| `inputTokens` / `outputTokens` / `cacheReadTokens` / `costUsd` | 经 `streamText` `onEnd` 读取（`usage.inputTokenDetails?.cacheReadTokens`，费用优先 `gatewayCost` 其次 `cost`），缺失记为 `null`    |
 
 - **隐私红线**：禁止输出 prompt、问题、回答、文章摘录、引用、Cookie、Turnstile token、密钥、原始 IP、地理位置或原始异常对象（`APICallError` 含请求与响应体）。服务端已关闭 AI SDK 默认 warning logger（`AI_SDK_LOG_WARNINGS = false`）。
 - **错误映射**：边缘 WAF `429` 在函数前终止，查看 Firewall Traffic。建流后的上游 HTTP 错误与 SSE `error.statusCode` 共用映射：`429` → `upstream_429`，`402` → `gateway_402` / `budget_exceeded`，`503` → `unavailable`，`408`/`504`/超时 → `timeout`。前端按 [STATE-01](design/rules.md) 展示对应提示，绝不自动重试。
@@ -81,13 +81,13 @@
 
 ## 本地验证
 
-使用 Node.js 22+，执行 `npm ci` 与 `npx playwright install chromium`。以下验证只需 Cloudflare 官方测试站点密钥，所有验证、资格查询与上游响应均由 fixture 控制，不需要真实 AI 密钥：
+使用 Node.js 22+，执行 `npm ci` 与 `npx playwright install chromium`。标准验证命令以 [AGENTS.md](../AGENTS.md) 为准；以下验证只需 Cloudflare 官方测试站点密钥，所有验证、资格查询与上游响应均由 fixture 控制，不需要真实 AI 密钥：
 
 ```sh
 NEXT_PUBLIC_TURNSTILE_SITE_KEY=1x00000000000000000000AA npm run check
 npm run format:check
-npm run test:ui
-npm run test:guidance
+npm run test:ci
+# 可选：全量本地 E2E（含 Bot 动画套件）
 npm run test:e2e
 ```
 

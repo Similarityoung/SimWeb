@@ -1,5 +1,7 @@
 # ub-mode 边界简化记录
 
+> 归档说明：本文为历史记录，原 `.agents/skills/ub-mode/` 已在 PR #26 中退役移除。
+
 日期：2026-10-28。原版 skill 与来源提交见 `.agents/skills/ub-mode/`。
 
 - 根据当前 Next.js 指南及 AI SDK 源码确认边界：自由输入在 Composer 校验，HTTP 请求在路由校验，模型结构由 SDK 校验；删除内部三处重复解析。

@@ -101,7 +101,7 @@ components/{projects,writing} ──> 对应 lib 的公开类型
 lib ──> 不依赖 app 和 components
 ```
 
-`app/_home` 只能使用项目与文章的公开类型和卡片，以及 Bot 对外入口，不导入文章 loader 或引擎内部文件。`components/ui` 和全站外壳不反向依赖业务目录。ESLint 对这些路径加约束；`server-only` 保护正文查询的运行边界，不为目录更名增加转发层。
+跨目录导入方向由 `eslint.config.mjs`（`no-restricted-imports`）静态强制，`server-only` 保护服务端模块的运行边界，不为目录更名增加转发层。
 
 ## 三个关键接口
 
@@ -115,7 +115,7 @@ lib ──> 不依赖 app 和 components
 
 项目数据集中在 `lib/projects/data.ts`。每项用可序列化的 `icon` 名称指定图标，卡片组件映射为静态导入的 Lucide 组件；`href` 可省略，无公开链接时渲染展示卡片，有链接时保留外链和跳转箭头。首页四张主题卡片由服务端确定性锁定引用：`About Me` 锁死 0 张、`Projects` 锁定全部 5 个项目、`Notes` 按主分类各取最新 1 篇（最多 5 张，当前稳定覆盖三大主分类共 3 张）、`Thoughts` 锁定全部已索引随笔（当前 4 张；超过 5 篇按主分类轮转取 5 张，不用 Notes 补位）。项目与文章只有一份事实源，首页与完整目录使用同一条目和卡片组件。
 
-Projects 目录由 `ProjectDirectory` 用单列列表装配 `ProjectCard` 的 `directory` 样式，后者共用项目数据、图标映射与链接语义，默认 `compact` 样式继续服务首页回答。目录复用现有 `ui/card.tsx`，与 Notes 使用同一细边框、主题背景和圆角，取消阴影，卡片间距为 16px。项目名作为 h2，角色位于名称下方；桌面图标占独立列，简介与标签对齐标题，小屏简介与标签横跨全部列。仅可点击项目显示箭头及悬停、键盘焦点反馈，不增加客户端状态或依赖。组件与布局依据 [shadcn Card](https://ui.shadcn.com/docs/components/radix/card) 和 [Tailwind 响应式布局](https://tailwindcss.com/docs/responsive-design)，PageShell 的说明为可选，目录 H1 继续由共享 PageTitle 统一。设计以保留风格为准，DESIGN_VARIANCE / MOTION_INTENSITY / VISUAL_DENSITY 为 4 / 2 / 4，已有项目图标承担视觉识别，交互仅用颜色反馈。
+Projects 目录由 `ProjectDirectory` 用单列列表装配 `ProjectCard` 的 `directory` 样式，后者共用项目数据、图标映射与链接语义，默认 `compact` 样式继续服务首页回答。目录复用现有 `ui/card.tsx`，与 Notes 使用同一细边框、主题背景和圆角，取消阴影，卡片间距为 16px。项目名作为 h2，角色位于名称下方；桌面图标占独立列，简介与标签对齐标题，小屏简介与标签横跨全部列。仅可点击项目显示箭头及悬停、键盘焦点反馈（含 [VIS-06](design/rules.md) 上浮），不增加客户端状态或依赖。PageShell 的说明为可选，目录 H1 继续由共享 PageTitle 统一。
 
 ### 回答接口：页面只消费回答结果
 
@@ -139,7 +139,7 @@ Projects 目录由 `ProjectDirectory` 用单列列表装配 `ProjectCard` 的 `d
 
 `AnswerContent` 直接展示已到达的文字，卡片等待客户端确认正常结束后一次呈现。已删除预写回答、分类轮选、模拟分块、展示时间线和计时 Hook。HomeExperience 只在请求中禁止提交；起草、Bot、清空、阅读返回继续复用原交互。流更新不会强制抢回上滚位置，读屏不逐块重复全文。完成动作只对当前页面新完成的回答触发，返回历史不重播。
 
-回答模块可以依赖 projects、writing 和配置，资料模块不能反向依赖 answer；`app/api/weather` 经 ESLint 静态禁止导入 `ai` / `@ai-sdk/*` / `lib/answer`；浏览器只能导入 `answer/contract` 与 `answer/schema`，不能导入服务端上下文或 provider。不引入向量库、工具循环、决策路由层、模型基类或全站状态库。AI Gateway、共享 WAF 限流与异常触发 Turnstile 的取舍依据见 [ADR 0003](adr/0003-ai-gateway-waf-and-anomaly-turnstile.md)，部署与运维配置见[AI 与天气设置](ai-answer-setup.md)。
+问答、资料、天气与浏览器模块间的导入边界统一由 `eslint.config.mjs` 强制。不引入向量库、工具循环、决策路由层、模型基类或全站状态库。AI Gateway、共享 WAF 限流与异常触发 Turnstile 的取舍依据见 [ADR 0003](adr/0003-ai-gateway-waf-and-anomaly-turnstile.md)，部署与运维配置见[AI 与天气设置](ai-answer-setup.md)。
 
 #### 斜杠命令与天气入口
 
@@ -181,9 +181,9 @@ Bot 内 `behavior.ts` 定义候选及生命周期：待机有五种完整表情�
 
 ## 文章目录与阅读来源
 
-全站横向容器由 globals.css 的 `site-container` utility 定义，导航、首页、目录和 404 共用宽度与侧边距。`site/page-shell.tsx` 的 PageFrame 统一目录页与 About Me 的纵向间距，导航下保留小屏 16px、桌面 24px 的顶部 padding，PageShell 与 DirectoryFrame 复用；首页 Bot 布局独立，正文保留独立阅读宽度。Button 的 ghost 变体集中定义灰色悬停与文字颜色，调用处仅指定尺寸，不重复覆盖配色。依据 [Tailwind 自定义 utility](https://tailwindcss.com/docs/adding-custom-styles#adding-custom-utilities) 与 [padding](https://tailwindcss.com/docs/padding)。
+全站横向容器由 globals.css 的 `site-container` utility 定义，导航、首页、目录和 404 共用宽度与侧边距。`site/page-shell.tsx` 的 PageFrame 统一目录页与 About Me 的纵向间距，导航下保留小屏 16px、桌面 24px 的顶部 padding，PageShell 与 DirectoryFrame 复用；首页 Bot 布局独立，正文保留独立阅读宽度。Button 的 ghost 变体集中定义灰色悬停与文字颜色，调用处仅指定尺寸，不重复覆盖配色。
 
-正文换行和语法配色限定在 `writing/article-reader.module.css`。阅读容器使用 overflow-wrap: anywhere，pre 恢复 normal 并沿用 Typography 的内部滚动；rehype-highlight 继续在服务端生成 token，CSS 按明暗主题设置配色，不增加客户端高亮器。依据 [MDN overflow-wrap](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/overflow-wrap) 与 [rehype-highlight CSS](https://github.com/rehypejs/rehype-highlight#css)。
+正文换行和语法配色限定在 `writing/article-reader.module.css`。阅读容器使用 `overflow-wrap: anywhere`，`pre` 恢复 `normal` 并沿用 Typography 的内部滚动；rehype-highlight 继续在服务端生成 token，CSS 按明暗主题设置配色，不增加客户端高亮器。依据 [rehype-highlight CSS](https://github.com/rehypejs/rehype-highlight#css)。
 
 两个目录由 `app/_writing/directory.tsx` 的 `WritingDirectory({ kind })` 统一装配：读取摘要，以共享规则生成静态默认页，再用 Suspense 承载 `directory.client.tsx`。后者负责 Notes 输入草稿与检索状态，以及两目录的 URL、分页和 DOM 定位；不重复筛选、排序或分页。Thoughts 查询由共享规则规范为仅含页码，因此始终同步浏览摘要，不调用搜索。两页面继续导出各自 metadata，标题下说明可省略。
 
@@ -191,9 +191,9 @@ Bot 内 `behavior.ts` 定义候选及生命周期：待机有五种完整表情�
 
 为避免 Pagefind 把长词回退到代码中的单字母，`search.client.ts` 在 `resolved.q` 匹配 `/^[A-Za-z]{10,}$/` 时，与普通查询并行执行一次带双引号的整词搜索。检查只按 `kind` 筛选，避免当前分类或标签遮住另一维度的可选项。引号仅用于此次检查。若 `results.length` 为 0，主查询、分类和标签共用该空响应，再由 `paginateDirectory` 和 `buildDirectoryFacets` 处理页码和计数，片段请求为 0。整词存在时沿用三份普通响应及其相关度顺序。检查失败时走目录搜索的错误与刷新流程。
 
-`components/writing/article-directory.tsx` 展示 DirectoryPage，Notes 用单列卡片与搜索骨架；Thoughts 分页后按年月分组，桌面与小屏均为单列归档，最左侧细竖线连接月份节点。日期使用 time 的 YYYY-MM datetime，完整英文月份位于文章上方，使用 24px / 26px 中等字重作为视觉锚点，年份以 12px 等宽小字跟在右侧。条目只呈现 16px 常规字重标题与 14px 次要颜色摘要，内容限制行宽并提供悬停与焦点反馈。月份之间留出 36px / 40px 间距，组内条目沿同一边缘排列。依据 [HTML time](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/time) 与 [Tailwind 响应式布局](https://tailwindcss.com/docs/responsive-design)。
+`components/writing/article-directory.tsx` 展示 DirectoryPage，Notes 用单列卡片与搜索骨架；Thoughts 分页后按年月分组，桌面与小屏均为单列归档，最左侧细竖线连接月份节点。日期使用 `<time dateTime="YYYY-MM">`，完整英文月份位于文章上方（24px / 26px 中等字重），年份以等宽 `text-caption`（11px）跟在右侧。条目只呈现常规字重标题与次要颜色摘要，限制行宽并提供悬停与焦点反馈；月份之间留出 36px / 40px 间距，组内条目沿同一边缘排列。
 
-`directory-controls.tsx` 的 DirectoryFrame 复用 PageFrame / PageTitle：Notes 提供搜索与侧栏布局；Thoughts 只输出标题和列表，不渲染搜索、筛选及标题分隔线。Notes 列表页不再展示可见的计数/排序说明文案，仅保留 `sr-only` 读屏状态；已选条件栏采用 Linear 风格分段 `Key | Value | ×` Token（统一 Search / Category / Tag，单条件直接点自身 `×`，多条件时紧跟细竖线与无下划线 Ghost `Clear`）。共享分页只在超过一页时出现，仅保留页码控件而不显示范围计数文案，Thoughts 不使用横向分隔线。筛选（`directory-filters.tsx`）、搜索（`directory-search.tsx`）、已选条件与分页控件不持有业务查询状态。Notes 桌面两个筛选按频次排序展开，超过 10 项时默认折叠为前 8 项并保留当前已选项，再次点击已选筛选项可取消，小屏复用 ui/select.tsx 的 shadcn / Radix Select，库承担交互、定位和焦点管理，本站适配主题与点击区域。依据 [shadcn Select](https://ui.shadcn.com/docs/components/radix/select) 与 [Radix Select](https://www.radix-ui.com/primitives/docs/components/select)。ArticleCard 用显式 layout 区分 Notes 目录和首页卡片，共用事实数据、链接和阅读来源；目录卡片同时展示规范化后的分类与标签，无标签时自然展示分类而不编造标签；`article-reader.tsx` 在 Notes 正文页头展示可点击回跳 `/notes` 筛选的分类与标签链接。
+`directory-controls.tsx` 的 DirectoryFrame 复用 PageFrame / PageTitle：Notes 提供搜索与侧栏布局；Thoughts 只输出标题和列表，不渲染搜索、筛选及标题分隔线。Notes 列表页不再展示可见的计数/排序说明文案，仅保留 `sr-only` 读屏状态；已选条件栏采用 Linear 风格分段 `Key | Value | ×` Token（统一 Search / Category / Tag，单条件直接点自身 `×`，多条件时紧跟细竖线与无下划线 Ghost `Clear`）。共享分页只在超过一页时出现，仅保留页码控件而不显示范围计数文案，Thoughts 不使用横向分隔线。筛选（`directory-filters.tsx`）、搜索（`directory-search.tsx`）、已选条件与分页控件不持有业务查询状态。Notes 桌面两个筛选按频次排序展开，超过 10 项时默认折叠为前 8 项并保留当前已选项，再次点击已选筛选项可取消，小屏复用 `ui/select.tsx` 的 shadcn / Radix Select 承担交互、定位和焦点管理，本站适配主题与点击区域。ArticleCard 用显式 layout 区分 Notes 目录和首页卡片，共用事实数据、链接和阅读来源；目录卡片同时展示规范化后的分类与标签，无标签时自然展示分类而不编造标签；`article-reader.tsx` 在 Notes 正文页头展示可点击回跳 `/notes` 筛选的分类与标签链接。
 
 URL 是已提交条件的事实源，草稿不覆盖历史导航。原生 History 与 useSearchParams 同步；连续输入 replace，筛选、翻页、清空 push。输入法期间不提交半成品，筛选提交合并当前草稿，Back/Forward 取消旧定时器。一个请求代次共同约束列表、错误、页码规范化和定位，旧搜索不能更改新状态。静态 HTML 仍是默认首屏，带参数直达由客户端恢复，不能理解为按条件 SSR。sitemap 保留全部文章发现路径。
 
