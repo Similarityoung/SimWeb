@@ -4,6 +4,8 @@ export const MAX_BODY_BYTES = 16 * 1024;
 export const ACCESS_TTL_SECONDS = 6 * 60 * 60;
 export const QUESTION_LENGTH_ERROR = `A question must contain between 1 and ${MAX_QUESTION_LENGTH} characters.`;
 
+export type TopicLanguage = "zh-CN" | "en";
+
 export const topicQuestions = {
   projects: "What have you been building?",
   notes: "What have you been learning?",
@@ -13,12 +15,28 @@ export const topicQuestions = {
 
 export type TopicId = keyof typeof topicQuestions;
 
+export const topicQuestionsByLanguage: Record<
+  TopicLanguage,
+  Record<TopicId, string>
+> = {
+  en: topicQuestions,
+  "zh-CN": {
+    projects: "你最近在做哪些项目？",
+    notes: "你最近在学习哪些内容？",
+    thoughts: "除了代码，你平时还会写些什么思考？",
+    about: "介绍一下你自己吧。",
+  },
+};
+
 export type Question =
   { type: "topic"; topic: TopicId } | { type: "text"; text: string };
 
-export function questionTextOf(question: Question): string {
+export function questionTextOf(
+  question: Question,
+  language: TopicLanguage = "en",
+): string {
   return question.type === "topic"
-    ? topicQuestions[question.topic]
+    ? topicQuestionsByLanguage[language][question.topic]
     : question.text;
 }
 

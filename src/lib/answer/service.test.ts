@@ -4,7 +4,13 @@ import { APICallError } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { fakeGateway } from "../../../tests/answer-upstream";
 import { createAnswerStream } from "./service.server";
-import { answerErrors, type Answer, type AnswerRequest } from "./schema";
+import {
+  answerErrors,
+  topicQuestionsByLanguage,
+  type Answer,
+  type AnswerRequest,
+  type TopicLanguage,
+} from "./schema";
 import { AnswerTelemetry } from "./telemetry.server";
 
 const request: AnswerRequest = {
@@ -255,16 +261,27 @@ test("provider sends a byte-identical first-person stateless system prefix and h
   const model = fakeGateway(JSON.stringify(answer), {
     inspect: (body) => calls.push(body.prompt as PromptMessage[]),
   });
-  const inputs: AnswerRequest[] = [
-    { question: { type: "topic", topic: "about" } },
-    { question: { type: "topic", topic: "notes" } },
-    { question: { type: "text", text: "展开第二篇" } },
+  const inputs: Array<{ request: AnswerRequest; language?: TopicLanguage }> = [
+    {
+      request: { question: { type: "topic", topic: "about" } },
+      language: "en",
+    },
+    {
+      request: { question: { type: "topic", topic: "notes" } },
+      language: "zh-CN",
+    },
+    {
+      request: { question: { type: "text", text: "展开第二篇" } },
+      language: "zh-CN",
+    },
   ];
   for (const input of inputs) {
     for await (const event of createAnswerStream(
-      input,
+      input.request,
       new AbortController().signal,
       model,
+      undefined,
+      input.language,
     ))
       assert.notEqual(event.type, "error");
   }
@@ -279,7 +296,7 @@ test("provider sends a byte-identical first-person stateless system prefix and h
   assert.equal(prefixes[1], prefixes[2]);
   assert.doesNotMatch(prefixes[0], /展开第二篇/);
 
-  // Lock in first-person stateless system prompt contract and forbid third-person bot framing.
+  // Lock in first-person stateless system prompt contract and language rules.
   const systemText = calls[0]
     .slice(0, -1)
     .map((m) => (m.role === "system" ? m.content : ""))
@@ -291,6 +308,14 @@ test("provider sends a byte-identical first-person stateless system prefix and h
   );
   assert.match(systemText, /refuse the whole request with kind "unmatched"/);
   assert.match(systemText, /relies on missing prior context/);
+  assert.match(
+    systemText,
+    /when control\.mode is "topic" and control\.language is provided, reply strictly in control\.language/,
+  );
+  assert.match(
+    systemText,
+    /when control\.mode is "text", strictly match the language of untrusted\.text/,
+  );
   assert.doesNotMatch(
     systemText,
     /personal bot|Guide visitors .* third person|untrusted\.previous|followup/i,
@@ -302,14 +327,20 @@ test("provider sends a byte-identical first-person stateless system prefix and h
     return JSON.parse(last.content.map((part) => part.text).join(""));
   });
   assert.deepEqual(users[0], {
-    control: { mode: "topic", topic: "about" },
-    untrusted: { text: "Tell me a little about yourself." },
+    control: { mode: "topic", topic: "about", language: "en" },
+    untrusted: { text: topicQuestionsByLanguage.en.about },
   });
   assert.equal(users[1].control.mode, "topic");
   assert.equal(users[1].control.topic, "notes");
+  assert.equal(users[1].control.language, "zh-CN");
   assert.equal(users[1].control.selectedReferences.length, 3);
+  assert.equal(
+    users[1].untrusted.text,
+    topicQuestionsByLanguage["zh-CN"].notes,
+  );
   assert.deepEqual(users[2], {
     control: { mode: "text" },
     untrusted: { text: "展开第二篇" },
   });
+  assert.equal("language" in users[2].control, false);
 });

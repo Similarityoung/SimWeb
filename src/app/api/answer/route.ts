@@ -5,6 +5,7 @@ import {
   MAX_BODY_BYTES,
 } from "@/lib/answer/schema";
 import { createAnswerStream } from "@/lib/answer/service.server";
+import { resolveTopicLanguage } from "@/lib/answer/language.server";
 import { isAiEnabled } from "@/config/ai.server";
 import { assessRisk, isSameOriginPost } from "@/lib/answer/access-pass.server";
 
@@ -89,6 +90,9 @@ export async function POST(request: Request): Promise<Response> {
   telemetry.verificationDecision = assessRisk(request);
   if (telemetry.verificationDecision === "challenged")
     return reject(403, answerErrors.verification, "verification_denied");
+  const topicLanguage = resolveTopicLanguage(
+    request.headers.get("accept-language"),
+  );
   try {
     return createUIMessageStreamResponse({
       stream: createAnswerStream(
@@ -96,6 +100,7 @@ export async function POST(request: Request): Promise<Response> {
         request.signal,
         undefined,
         telemetry,
+        topicLanguage,
       ),
       headers: noStore,
     });
