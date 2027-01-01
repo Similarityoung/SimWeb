@@ -29,13 +29,13 @@ description: >-
 
 ## SimWeb 核心不变量 ↔ 当前强制手段
 
-| 核心不变量               | 状态    | 当前强制手段                                                     | 明确缺口                                                                      |
-| ------------------------ | ------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| 无状态单轮               | ⚠️ 缺口 | Zod 拒 `messages[]`，单测限 1 轮                                 | 主干仍传 1 轮 `previous`，未锁死纯单轮                                        |
-| 第一人称                 | ❌ 缺口 | 无                                                               | 服务端提示词仍为第三人称 Bot，零契约断言                                      |
-| 仅 `ai_index` 白名单引用 | ❌ 缺口 | `validateAnswer` 仅验属于本次公开候选集                          | `src/` 尚未按 `ai_index` 过滤                                                 |
-| `/weather` 不调模型      | ✅ 已守 | `commands`/`weather/route` 单测 + CI `tests/e2e/weather.spec.ts` | `eslint.config.mjs` 未静态禁止 `src/app/api/weather` 导 `ai`/`src/lib/answer` |
-| 无 E-min 决策层          | ✅ 已守 | ADR-0003 文档 + 单测断言单次 `streamText`（`maxRetries: 0`）     | 无 Lint 阻止未来引入多步工具循环或决策路由层                                  |
-| Turnstile 异常触发+限流  | ⚠️ 部分 | 服务端/客户端单测 + `402`/`429` 不重试 + CI `tests/e2e/answer-stream.spec.ts`                           | WAF 与日预算在外部控制台                                                      |
-| Notes 可无 category/tag  | ✅ 已守 | `taxonomy`/`content`/`directory` 单测 + 每日 `sync-writing` 构建 + CI `tests/e2e/directory.spec.ts`（含无分类/标签 UI 回归） | 无                                                                            |
-| CI 性能与免费精简        | ✅ 已守 | `ui.yml` 并发取消/npm 缓存/精确版本 Chromium headless-shell 缓存/单次 `test:ci` 合并执行（无重复 `scroll-fade`，含核心 E2E）/timeout；零付费后端依赖 | 无（全量 Bot 动画 E2E 仅本地按需运行）                                        |
+| 核心不变量               | 状态    | 当前强制手段                                                                                                                                         | 明确缺口                                     |
+| ------------------------ | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| 无状态单轮               | ✅ 已守 | `schema.ts` `z.strictObject({ question })` + `context.test.ts` / `service.test.ts` + CI `tests/e2e/answer-stream.spec.ts`                            | 无                                           |
+| 第一人称                 | ✅ 已守 | `service.server.ts` 第一人称与主题语言提示词 + `service.test.ts` 契约断言（含 `language.test.ts` 的 `Accept-Language` 锁）                           | 无（模型生成语气仍依赖提示词约束）           |
+| 仅 `ai_index` 白名单引用 | ✅ 已守 | `catalog.ts` / `context.server.ts` `ai_index` 布尔白名单与 0/5/3/4 主题卡锁 + `context.test.ts` / `service.test.ts`                                  | 无                                           |
+| `/weather` 不调模型      | ✅ 已守 | `eslint.config.mjs` `no-restricted-imports` + `commands`/`weather/route` 单测 + CI `tests/e2e/weather.spec.ts`                                       | 无                                           |
+| 无 E-min 决策层          | ✅ 已守 | ADR-0003 文档 + 单测断言单次 `streamText`（`maxRetries: 0`）                                                                                         | 无 Lint 阻止未来引入多步工具循环或决策路由层 |
+| Turnstile 异常触发+限流  | ⚠️ 部分 | 服务端/客户端单测 + `402`/`429` 不重试 + CI `tests/e2e/answer-stream.spec.ts`                                                                        | WAF 与日预算在外部控制台                     |
+| Notes 可无 category/tag  | ✅ 已守 | `taxonomy`/`content`/`directory` 单测 + 每日 `sync-writing` 构建 + CI `tests/e2e/directory.spec.ts`（含无分类/标签 UI 回归）                         | 无                                           |
+| CI 性能与免费精简        | ✅ 已守 | `ui.yml` 并发取消/npm 缓存/精确版本 Chromium headless-shell 缓存/单次 `test:ci` 合并执行（无重复 `scroll-fade`，含核心 E2E）/timeout；零付费后端依赖 | 无（全量 Bot 动画 E2E 仅本地按需运行）       |

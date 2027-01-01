@@ -10,13 +10,13 @@ description: SimWeb 实景渲染与体验验收 SOP。用于前端改动后、PR
 ## 必交实景证据（prove-it-works）
 
 1. **双端实景截图**：真实打开本地构建、PR 预览或 `https://simi.host` 目标页，截取桌面端（`1280×800`）与移动端（`390×844`，并核对 `320px` 无横向溢出）；涉及色板或表面改动时同时核对 Light 与 Dark。
-2. **删减清单核验**：对照本次设计/PR 的明确删减项与 SimWeb 红线逐项验收（顶栏 `320px` 单行、无计数/排序条、无空分类/标签占位与残余 `·`、单轮问答无聊天套壳、无双边框/双焦点环）。
+2. **删减清单核验**：对照本次设计/PR 的明确删减项与 `simweb-ui-design` 中的 SimWeb 减法红线逐项验收。
 3. **关键交互态实测**：浏览器内核对空态（含无 category/tag 的 Notes）、加载态、错误态、键盘 `:focus-visible` 焦点环与 `prefers-reduced-motion`。
 4. **验收边界**：桌面与移动端 Chromium 实景核验即达标，**不要求真实 Safari/iOS 输入法手测**；截图与报告严禁包含密钥或隐私信息。
 
 ## 自动化核验与 SOP 编排路由
 
-- 必跑与改动面匹配的检查：`npm run check`、`npm run test:ui`、`npm run test:guidance`（以仓库实际 `package.json` 脚本名为准）。
+- 必跑检查：`npm run check` 与 `npm run test:ci`（完整验证命令约定见 `AGENTS.md`）。
 
 | 场景                            | 下游 Skill           |
 | ------------------------------- | -------------------- |
