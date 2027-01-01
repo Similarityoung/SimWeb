@@ -38,4 +38,4 @@ description: >-
 | 无 E-min 决策层          | ✅ 已守 | ADR-0003 文档 + 单测断言单次 `streamText`（`maxRetries: 0`）                                                                                         | 无 Lint 阻止未来引入多步工具循环或决策路由层 |
 | Turnstile 异常触发+限流  | ⚠️ 部分 | 服务端/客户端单测 + `402`/`429` 不重试 + CI `tests/e2e/answer-stream.spec.ts`                                                                        | WAF 与日预算在外部控制台                     |
 | Notes 可无 category/tag  | ✅ 已守 | `taxonomy`/`content`/`directory` 单测 + 每日 `sync-writing` 构建 + CI `tests/e2e/directory.spec.ts`（含无分类/标签 UI 回归）                         | 无                                           |
-| CI 性能与免费精简        | ✅ 已守 | `ui.yml` 并发取消/npm 缓存/精确版本 Chromium headless-shell 缓存/单次 `test:ci` 合并执行（无重复 `scroll-fade`，含核心 E2E）/timeout；零付费后端依赖 | 无（全量 Bot 动画 E2E 仅本地按需运行）       |
+| CI 性能与免费精简        | ✅ 已守 | `ui.yml` 并发取消/npm 缓存/精确版本 Chromium headless-shell 缓存/单次 `test:ci` 合并执行（无重复 `scroll-fade`，含核心 E2E）/timeout；零付费后端依赖 | 无（Bot 动画、`mermaid.spec.ts`、`reading-layout.spec.ts` 仅本地 `test:e2e` 按需运行） |
